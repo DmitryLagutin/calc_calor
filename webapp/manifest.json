@@ -1,0 +1,14 @@
+{
+  "name": "Калории",
+  "short_name": "Калории",
+  "description": "Голосовой калькулятор калорий: скажите или сфотографируйте, что съели",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#0f1411",
+  "theme_color": "#0f1712",
+  "lang": "ru",
+  "icons": [
+    { "src": "static/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }
+  ]
+}

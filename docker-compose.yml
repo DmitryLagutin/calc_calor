@@ -1,0 +1,33 @@
+version: "2.4"
+
+services:
+  calories:
+    build: .
+    container_name: calories
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      DATABASE_PATH: /app/data/calories.db
+      # Whisper опубликован только на localhost хоста, поэтому ходим к нему
+      # по имени контейнера внутри его же сети
+      WHISPER_URL: http://whisper:9000
+    networks:
+      - default
+      - whisper
+    volumes:
+      - ./data:/app/data
+    ports:
+      - "127.0.0.1:8098:8098"
+    # Соседние сервисы уже заняли большую часть памяти сервера
+    mem_limit: 512m
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8098/api/health')"]
+      interval: 60s
+      timeout: 10s
+      retries: 3
+
+networks:
+  default:
+  whisper:
+    external: true
+    name: n8n_default
