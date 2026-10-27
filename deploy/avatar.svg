@@ -1,0 +1,44 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 640">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#0f7a43"/>
+      <stop offset=".55" stop-color="#1fa77a"/>
+      <stop offset="1" stop-color="#2cc6a0"/>
+    </linearGradient>
+    <linearGradient id="arc" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#ffe066"/>
+      <stop offset=".5" stop-color="#ff9f43"/>
+      <stop offset="1" stop-color="#ff5e7e"/>
+    </linearGradient>
+    <radialGradient id="glow" cx=".3" cy=".25" r=".8">
+      <stop offset="0" stop-color="#fff" stop-opacity=".28"/>
+      <stop offset="1" stop-color="#fff" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+
+  <rect width="640" height="640" fill="url(#bg)"/>
+  <rect width="640" height="640" fill="url(#glow)"/>
+
+  <!-- кольцо дневной нормы -->
+  <circle cx="320" cy="330" r="200" fill="none" stroke="#fff" stroke-opacity=".22" stroke-width="40"/>
+  <circle cx="320" cy="330" r="200" fill="none" stroke="url(#arc)" stroke-width="40" stroke-linecap="round"
+          stroke-dasharray="880 1257" transform="rotate(-90 320 330)"/>
+
+  <!-- тарелка -->
+  <circle cx="320" cy="330" r="138" fill="#fff"/>
+  <circle cx="320" cy="330" r="104" fill="none" stroke="#e3f3ea" stroke-width="10"/>
+
+  <!-- листик -->
+  <path d="M352 236c46-30 96-24 108-12-6 48-46 86-104 82-8-26-10-50-4-70z" fill="#7bd88f"/>
+  <path d="M358 300c18-22 44-44 86-66" fill="none" stroke="#3fae62" stroke-width="7" stroke-linecap="round"/>
+
+  <!-- микрофон -->
+  <rect x="290" y="252" width="60" height="112" rx="30" fill="#14874a"/>
+  <path d="M262 326a58 58 0 0 0 116 0" fill="none" stroke="#14874a" stroke-width="16" stroke-linecap="round"/>
+  <path d="M320 384v26M290 414h60" fill="none" stroke="#14874a" stroke-width="16" stroke-linecap="round"/>
+
+  <!-- искры -->
+  <circle cx="118" cy="128" r="10" fill="#fff" opacity=".7"/>
+  <circle cx="530" cy="520" r="14" fill="#ffe066" opacity=".85"/>
+  <circle cx="548" cy="122" r="7" fill="#fff" opacity=".6"/>
+</svg>
