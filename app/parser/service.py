@@ -8,13 +8,23 @@ from dataclasses import dataclass
 from datetime import date, datetime, timezone
 
 from app.core.units import UnitError, grams_to_dg, kcal_from_macros, to_int
-from app.diary.models import FoodDraft, ItemDraft, Meal
+from app.diary.models import FoodDraft, ItemDraft, Meal, PhotoStatus, Scene
 from app.diary.repository import EntryRepo
 from app.parser.deepseek import DeepSeekClient, ParserError
 from app.parser.images import ImageError, prepare_photo
 from app.parser.prompts import estimate_prompt, photo_parse_prompt, text_parse_prompt
 
-MAX_ITEMS = 20
+# Если быстрый разбор фото ничего не нашёл — второй раз думаем глубже:
+# пустой ответ на фото с едой хуже, чем лишние секунды ожидания
+PHOTO_RETRY_EFFORT = "high"
+# На фото рассуждения длиннее, чем на фразе: на столе с полудюжиной блюд
+# 4000 токенов уходили целиком на рассуждения и ответ обрывался. Платим
+# только за израсходованное, поэтому лимит — с большим запасом.
+PHOTO_MAX_TOKENS = 12000
+PHOTO_RETRY_MAX_TOKENS = 16000
+
+# С запасом на большой стол
+MAX_ITEMS = 40
 
 
 @dataclass(frozen=True, slots=True)
@@ -125,28 +135,48 @@ class ParserService:
             raise
 
         system = photo_parse_prompt(self._entries.recent_foods(user_id), today)
-        user_text = "Что за еда на фото? Посчитай КБЖУ."
+        # Повелительно, а не вопросом: на «Что за еда на фото?» модель
+        # отвечала is_question=true и пустым списком
+        user_text = "Перечисли всё съедобное на фото с массой и КБЖУ."
         if caption:
-            user_text += f" Комментарий пользователя: {caption}"
+            user_text += f" Пользователь подсказывает, что на фото: {caption}"
+        attempts: list[dict] = []
         try:
             payload = await self._client.complete_json(
-                system=system, user_text=user_text, image=prepared, image_mime=mime
+                system=system, user_text=user_text, image=prepared, image_mime=mime,
+                max_tokens=PHOTO_MAX_TOKENS,
             )
+            attempts.append(payload)
+            if not to_draft(payload, today).items:
+                payload = await self._client.complete_json(
+                    system=system, user_text=user_text, image=prepared, image_mime=mime,
+                    reasoning_effort=PHOTO_RETRY_EFFORT, max_tokens=PHOTO_RETRY_MAX_TOKENS,
+                )
+                attempts.append(payload)
+            if not isinstance(payload.get("items"), list):
+                # Не по схеме: молча считать это «еды нет» нельзя
+                raise ParserError("Модель ответила не по формату — попробуйте ещё раз", reason=json.dumps(payload, ensure_ascii=False)[:300])
         except ParserError as exc:
             self.log.finish(ingest_id, status="parse_failed", model_response=exc.reason)
             raise
 
         draft = to_draft(payload, today)
         # Дату и приём пищи по фото не угадываем: их задаёт выбранный день и время
+        status = _enum(PhotoStatus, payload.get("status"))
+        if draft.items:
+            status = PhotoStatus.FOOD
+        elif status is None or status is PhotoStatus.FOOD:
+            status = PhotoStatus.UNCLEAR
         draft = FoodDraft(
             items=draft.items, meal=None, eaten_on=None, confidence=draft.confidence,
-            missing=draft.missing,
+            missing=draft.missing, photo_status=status,
+            scene=_enum(Scene, payload.get("scene")) or Scene.PLATE,
         )
         self.log.finish(
             ingest_id,
-            status="parsed" if draft.items else "no_food",
+            status=("parsed" if draft.items else "no_food") + ("_retry" if len(attempts) > 1 else ""),
             transcript=caption,
-            model_response=json.dumps(payload, ensure_ascii=False),
+            model_response=json.dumps(attempts if len(attempts) > 1 else payload, ensure_ascii=False),
         )
         return ParsedInput(draft=draft, is_question=False, transcript=caption, ingest_id=ingest_id)
 
@@ -199,6 +229,13 @@ def to_draft(payload: dict, today: date) -> FoodDraft:
     )
 
 
+def _enum(kind, value):
+    try:
+        return kind(value) if value else None
+    except ValueError:
+        return None
+
+
 def _to_item(raw: object) -> ItemDraft | None:
     if not isinstance(raw, dict):
         return None
@@ -222,6 +259,10 @@ def _to_item(raw: object) -> ItemDraft | None:
     kcal = number("kcal", to_int)
     if kcal == 0 and (protein or fat or carbs):
         kcal = kcal_from_macros(protein, fat, carbs)
+    try:
+        item_confidence: float | None = min(1.0, max(0.0, float(raw.get("confidence"))))
+    except (TypeError, ValueError):
+        item_confidence = None
     return ItemDraft(
         name=name[:120],
         grams=number("grams", to_int),
@@ -229,4 +270,5 @@ def _to_item(raw: object) -> ItemDraft | None:
         protein_dg=protein,
         fat_dg=fat,
         carbs_dg=carbs,
+        confidence=item_confidence,
     )

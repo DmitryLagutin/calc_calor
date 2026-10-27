@@ -58,6 +58,7 @@ class DeepSeekClient:
         image: bytes | None = None,
         image_mime: str = "image/jpeg",
         max_tokens: int = MAX_TOKENS,
+        reasoning_effort: str | None = None,
     ) -> dict:
         """Запросить структурированный ответ. Один повтор при негодном JSON."""
         content: list[dict] = [{"type": "text", "text": user_text}]
@@ -75,7 +76,8 @@ class DeepSeekClient:
             {"role": "user", "content": content},
         ]
 
-        raw = await self._request(messages, max_tokens)
+        effort = reasoning_effort or self._reasoning_effort
+        raw = await self._request(messages, max_tokens, effort)
         parsed = self._loads(raw)
         if parsed is not None:
             return parsed
@@ -88,7 +90,7 @@ class DeepSeekClient:
                 "content": "Ответь заново. Только JSON-объект, без пояснений и без markdown.",
             },
         ]
-        raw = await self._request(retry_messages, max_tokens)
+        raw = await self._request(retry_messages, max_tokens, effort)
         parsed = self._loads(raw)
         if parsed is None:
             raise ParserError(
@@ -96,7 +98,7 @@ class DeepSeekClient:
             )
         return parsed
 
-    async def _request(self, messages: list[dict], max_tokens: int) -> str:
+    async def _request(self, messages: list[dict], max_tokens: int, effort: str | None = None) -> str:
         payload = {
             "model": self._model,
             "messages": messages,
@@ -104,8 +106,8 @@ class DeepSeekClient:
             "temperature": 0,
             "response_format": {"type": "json_object"},
         }
-        if self._reasoning_effort:
-            payload["reasoning_effort"] = self._reasoning_effort
+        if effort:
+            payload["reasoning_effort"] = effort
         headers = {
             "Authorization": f"Bearer {self._api_key}",
             "Content-Type": "application/json",

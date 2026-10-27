@@ -78,6 +78,23 @@ class ItemDraft:
     protein_dg: int = 0
     fat_dg: int = 0
     carbs_dg: int = 0
+    confidence: float | None = None
+
+
+class PhotoStatus(str, Enum):
+    """Что модель увидела на фото: еду, не еду или не смогла разобрать."""
+
+    FOOD = "food"
+    NO_FOOD = "no_food"
+    UNCLEAR = "unclear"
+
+
+class Scene(str, Enum):
+    """Личная тарелка, общий стол или продукт: от этого зависит, что отмечено заранее."""
+
+    PLATE = "plate"
+    TABLE = "table"
+    PRODUCT = "product"
 
 
 @dataclass(frozen=True, slots=True)
@@ -90,6 +107,8 @@ class FoodDraft:
     confidence: float = 0.0
     note: str = ""
     missing: tuple[str, ...] = field(default_factory=tuple)
+    photo_status: PhotoStatus | None = None
+    scene: Scene | None = None
 
     @property
     def kcal(self) -> int:

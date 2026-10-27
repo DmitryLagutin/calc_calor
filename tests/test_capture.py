@@ -140,3 +140,18 @@ def test_undo_of_other_users_input_is_refused(db, capture, user, other_user):
     capture.handle(parsed(ingest_id=ingest_id), user.id, source="voice", selected_day=TODAY, local_now=NOW)
 
     assert not capture.undo(other_user.id, ingest_id)
+
+
+def test_photo_messages_depend_on_status(capture, user):
+    from app.diary.models import PhotoStatus, Scene
+
+    def photo(status, items=(), scene=None):
+        draft = FoodDraft(items=tuple(items), confidence=0.8, photo_status=status, scene=scene)
+        return capture.handle(ParsedInput(draft=draft, is_question=False, transcript="", ingest_id=None),
+                              user.id, source="photo", selected_day=TODAY, local_now=NOW)
+
+    assert "Не могу разобрать" in photo(PhotoStatus.UNCLEAR).message
+    assert "Не нашёл еду" in photo(PhotoStatus.NO_FOOD).message
+    table = photo(PhotoStatus.FOOD, [ItemDraft("Оливье", 800, 1500)], Scene.TABLE)
+    assert table.status is CaptureStatus.NEEDS_CONFIRMATION
+    assert "Отметьте, что ели" in table.message

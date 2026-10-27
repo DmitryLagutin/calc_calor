@@ -184,7 +184,7 @@ def test_photo_is_downscaled():
     image = Image.open(io.BytesIO(data))
 
     assert mime == "image/jpeg"
-    assert max(image.size) == 1600
+    assert max(image.size) == 2048
 
 
 def test_not_an_image_is_rejected():
@@ -212,3 +212,77 @@ async def test_reasoning_ate_all_tokens_is_explained():
     with pytest.raises(ParserError) as error:
         await client.complete_json(system="s", user_text="u")
     assert "finish_reason=length" in error.value.reason
+
+
+async def test_empty_photo_is_retried_with_deeper_reasoning(db, user):
+    client = client_with(
+        model_reply({"items": [], "confidence": 0}),
+        model_reply({"items": [{"name": "Сливки 10%", "grams": 200, "kcal": 236}], "confidence": 0.6}),
+    )
+    service = ParserService(db, client)
+
+    parsed = await service.parse_photo(user.id, jpeg(), today=TODAY)
+
+    first, second = (json.loads(call.content) for call in client.calls)  # type: ignore[attr-defined]
+    assert first["reasoning_effort"] == "low" and second["reasoning_effort"] == "high"
+    assert parsed.draft.items[0].name == "Сливки 10%"
+    assert service.log.get(parsed.ingest_id)["status"] == "parsed_retry"
+
+
+async def test_photo_with_food_is_not_retried(db, user):
+    client = client_with(model_reply({"items": [{"name": "Яблоко", "grams": 180, "kcal": 85}]}))
+
+    await ParserService(db, client).parse_photo(user.id, jpeg(), today=TODAY)
+
+    assert len(client.calls) == 1  # type: ignore[attr-defined]
+
+
+async def test_photo_request_is_not_a_question_and_carries_hint(db, user):
+    client = client_with(model_reply({"items": [{"name": "Сливки", "kcal": 60}]}))
+
+    await ParserService(db, client).parse_photo(user.id, jpeg(), today=TODAY, caption="сливки 10%, 50 мл")
+
+    body = json.loads(client.calls[0].content)  # type: ignore[attr-defined]
+    text = body["messages"][1]["content"][0]["text"]
+    assert "?" not in text.split("Пользователь")[0]
+    assert "сливки 10%, 50 мл" in text
+    assert "is_question" not in body["messages"][0]["content"]
+
+
+async def test_table_scene_and_item_confidence_are_kept(db, user):
+    client = client_with(model_reply({
+        "status": "food", "scene": "table", "confidence": 0.7,
+        "items": [{"name": "Оливье", "grams": 800, "kcal": 1500, "confidence": 0.8},
+                  {"name": "Морс", "grams": 1000, "kcal": 400, "confidence": 0.4}],
+    }))
+
+    parsed = await ParserService(db, client).parse_photo(user.id, jpeg(), today=TODAY)
+
+    assert parsed.draft.scene.value == "table"
+    assert [item.confidence for item in parsed.draft.items] == [0.8, 0.4]
+
+
+async def test_unclear_photo_is_reported_as_unclear(db, user):
+    unclear = model_reply({"status": "unclear", "items": [], "confidence": 0})
+    client = client_with(unclear, unclear)
+
+    parsed = await ParserService(db, client).parse_photo(user.id, jpeg(), today=TODAY)
+
+    assert parsed.draft.photo_status.value == "unclear"
+    assert not parsed.draft.items
+
+
+async def test_answer_without_items_list_is_an_error_not_no_food(db, user):
+    client = client_with(model_reply({"status": "food"}), model_reply({"foo": 1}))
+
+    with pytest.raises(ParserError):
+        await ParserService(db, client).parse_photo(user.id, jpeg(), today=TODAY)
+
+
+async def test_retry_gets_bigger_token_budget(db, user):
+    client = client_with(model_reply({"items": []}), model_reply({"items": [{"name": "Сыр", "kcal": 100}]}))
+
+    await ParserService(db, client).parse_photo(user.id, jpeg(), today=TODAY)
+
+    second = json.loads(client.calls[1].content)  # type: ignore[attr-defined]
+    assert second["max_tokens"] >= 8000

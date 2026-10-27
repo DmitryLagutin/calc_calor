@@ -56,7 +56,7 @@ const all = (selector) => Array.from(document.querySelectorAll(selector));
 
 // Выбранный день общий для ввода и дневника: всё, что сказано или снято,
 // уходит именно в него. «Сегодня» берём у сервера — он знает часовой пояс.
-const state = { day: null, today: null, undoTimer: null };
+const state = { day: null, today: null, undoTimer: null, lastPhoto: null };
 
 // --- сеть -----------------------------------------------------------------
 
@@ -577,14 +577,33 @@ $('mic').addEventListener('click', () => {
 
 // --- фото и текст ---------------------------------------------------------
 
-async function sendPhoto(event) {
-  const file = event.target.files[0];
-  if (!file) return;
+// Последний снимок держим в памяти: если модель не разобрала, что на нём,
+// его можно отправить ещё раз с подсказкой, не переснимая. На сервере
+// фото не хранится.
+async function recognizePhoto(file, caption) {
+  state.lastPhoto = file;
   const form = new FormData();
   form.append('file', file, file.name || 'photo.jpg');
   form.append('day', state.day);
+  if (caption) form.append('caption', caption);
+  // Большой стол модель разбирает до полуминуты — говорим об этом,
+  // чтобы ожидание не выглядело зависанием
+  const slow = setTimeout(() => {
+    $('capture-status').textContent = 'Много всего на фото — разбираю каждое блюдо, ещё немного…';
+  }, 8000);
+  try {
+    await withBusy(caption ? 'Смотрю ещё раз с подсказкой…' : 'Смотрю, что на фото…',
+      () => api('/api/capture/photo', { method: 'POST', body: form }));
+  } finally {
+    clearTimeout(slow);
+  }
+}
+
+async function sendPhoto(event) {
+  const file = event.target.files[0];
+  if (!file) return;
   event.target.value = '';
-  await withBusy('Смотрю, что на фото…', () => api('/api/capture/photo', { method: 'POST', body: form }));
+  await recognizePhoto(file, '');
 }
 
 $('photo').addEventListener('change', sendPhoto);
@@ -692,18 +711,64 @@ function showResult(result) {
   if (result.status === 'needs_food') {
     card.appendChild(titleLine('bi-question-circle-fill text-warning', result.message));
     heard(card, result);
+    if (result.source === 'photo') renderPhotoHint(card);
     return;
   }
   renderConfirmForm(card, result);
 }
 
-// Строка правки позиции: при смене граммов калории пересчитываются
-// пропорционально, как и на сервере при правке записи.
-function editItemRow(list, item) {
+// Модель не разобрала фото: подсказка и тот же снимок — ещё раз
+function renderPhotoHint(card) {
+  const form = el('form', 'input-group mt-3');
+  const hint = el('input', 'form-control');
+  hint.placeholder = 'Что на фото? Например: сливки 10%, 50 мл';
+  const retry = el('button', 'btn btn-primary');
+  retry.type = 'submit';
+  retry.appendChild(icon('bi-arrow-repeat', 'me-1'));
+  retry.appendChild(document.createTextNode('Ещё раз'));
+  form.appendChild(hint);
+  form.appendChild(retry);
+  form.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    if (!hint.value.trim()) { hint.focus(); return; }
+    if (!state.lastPhoto) { toast('Снимок не сохранился — сфотографируйте ещё раз'); return; }
+    await recognizePhoto(state.lastPhoto, hint.value.trim());
+  });
+  card.appendChild(form);
+
+  const manual = el('button', 'btn btn-link btn-sm px-0 mt-2');
+  manual.type = 'button';
+  manual.appendChild(icon('bi-pencil', 'me-1'));
+  manual.appendChild(document.createTextNode('Ввести вручную'));
+  manual.addEventListener('click', () => entrySheet(null, { day: state.day, meal: 'snack' }));
+  card.appendChild(manual);
+  hint.focus();
+}
+
+const LOW_CONFIDENCE = 0.5;
+const SHARES = [{ label: '¼', value: 0.25 }, { label: '½', value: 0.5 }, { label: 'всё', value: 1 }];
+
+// Строка правки позиции: галочка «я это ел», название, граммы и ккал.
+// При смене граммов калории пересчитываются пропорционально, как и на
+// сервере при правке записи. Доли ¼/½/всё — от видимого на фото количества:
+// на общем столе человек ест часть блюда, а не всю салатницу.
+function editItemRow(list, item, options = {}) {
   const row = el('div', 'edit-item');
+  const head = el('div', 'edit-item__head');
+  const check = el('input', 'form-check-input edit-item__check');
+  check.type = 'checkbox';
+  check.checked = options.checked !== false;
+  check.setAttribute('aria-label', 'Я это ел');
   const name = el('input', 'form-control form-control-sm');
   name.value = item.name;
   name.placeholder = 'Блюдо';
+  head.appendChild(check);
+  head.appendChild(name);
+  if (item.confidence != null && item.confidence < LOW_CONFIDENCE) {
+    const doubt = el('span', 'badge rounded-pill text-bg-warning edit-item__doubt', 'проверьте');
+    doubt.title = 'Модель не уверена в этой позиции';
+    head.appendChild(doubt);
+  }
   const unitInput = (value, unit, placeholder) => {
     const group = el('div', 'input-group input-group-sm');
     const input = el('input', 'form-control');
@@ -722,9 +787,11 @@ function editItemRow(list, item) {
   remove.appendChild(icon('bi-x-circle'));
 
   const base = { grams: item.grams || 0, kcal: item.kcal, protein: item.protein || 0, fat: item.fat || 0, carbs: item.carbs || 0 };
+  const changed = () => { if (options.onChange) options.onChange(); };
+  row._checked = () => check.checked;
   row._value = () => {
     const g = num(weight.input);
-    const ratio = base.grams ? g / base.grams : 1;
+    const ratio = base.grams ? g / base.grams : (base.kcal ? num(energy.input) / base.kcal : 1);
     return {
       name: name.value.trim(),
       grams: g,
@@ -734,15 +801,45 @@ function editItemRow(list, item) {
       carbs: Math.round(base.carbs * ratio * 10) / 10,
     };
   };
+  const shareButtons = [];
+  const markShare = (value) => shareButtons.forEach(([button, share]) => button.classList.toggle('active', share === value));
   weight.input.addEventListener('input', () => {
     const g = num(weight.input);
     if (base.grams && g > 0) energy.input.value = Math.round(base.kcal * g / base.grams);
+    markShare(null);
+    changed();
   });
-  remove.addEventListener('click', () => row.remove());
-  row.appendChild(name);
+  energy.input.addEventListener('input', () => { markShare(null); changed(); });
+  check.addEventListener('change', () => { row.classList.toggle('edit-item--off', !check.checked); changed(); });
+  remove.addEventListener('click', () => { row.remove(); changed(); });
+  row.classList.toggle('edit-item--off', !check.checked);
+
+  row.appendChild(head);
   const nums = el('div', 'edit-item__nums');
   [weight.group, energy.group, remove].forEach((node) => nums.appendChild(node));
   row.appendChild(nums);
+
+  if (base.kcal > 0) {
+    const shares = el('div', 'btn-group btn-group-sm edit-item__shares');
+    shares.setAttribute('role', 'group');
+    shares.setAttribute('aria-label', 'Моя доля');
+    SHARES.forEach((share) => {
+      const button = el('button', 'btn btn-outline-secondary', share.label);
+      button.type = 'button';
+      button.addEventListener('click', () => {
+        if (base.grams) weight.input.value = Math.round(base.grams * share.value);
+        energy.input.value = Math.round(base.kcal * share.value);
+        check.checked = true;
+        row.classList.remove('edit-item--off');
+        markShare(share.value);
+        changed();
+      });
+      shareButtons.push([button, share.value]);
+      shares.appendChild(button);
+    });
+    row.appendChild(shares);
+    markShare(1);
+  }
   list.appendChild(row);
 }
 
@@ -768,19 +865,31 @@ function labeled(parent, label, control) {
 function renderConfirmForm(card, result) {
   card.appendChild(titleLine(result.source === 'photo' ? 'bi-camera-fill text-primary' : 'bi-pencil-square text-warning',
     result.message || 'Проверьте запись'));
-  card.appendChild(el('div', 'result__text', 'Запишу ' + dayInPhrase(result.day) + '. Поправьте граммы — калории пересчитаются.'));
+  // На общем столе заранее ничего не отмечено: человек сам выбирает своё
+  const shared = result.scene === 'table';
+  card.appendChild(el('div', 'result__text', 'Запишу ' + dayInPhrase(result.day) + '. '
+    + (shared ? 'Отметьте галочкой своё и выберите долю — ¼, ½ или всё.' : 'Снимите галочку с лишнего, поправьте граммы — калории пересчитаются.')));
   heard(card, result);
 
+  const total = el('div', 'edit-total');
   const list = el('div', 'mt-1');
-  result.items.forEach((item) => editItemRow(list, item));
+  const selected = () => Array.from(list.children).filter((node) => node._checked()).map((node) => node._value()).filter((item) => item.name);
+  const updateTotal = () => {
+    const items = selected();
+    const sum = items.reduce((acc, item) => acc + item.kcal, 0);
+    total.textContent = items.length ? 'Выбрано: ' + items.length + ' · ' + kcal(sum) : 'Ничего не выбрано';
+  };
+  result.items.forEach((item) => editItemRow(list, item, { checked: !shared, onChange: updateTotal }));
   card.appendChild(list);
 
   const add = el('button', 'btn btn-link btn-sm px-0');
   add.type = 'button';
   add.appendChild(icon('bi-plus-circle', 'me-1'));
   add.appendChild(document.createTextNode('позиция'));
-  add.addEventListener('click', () => editItemRow(list, { name: '', grams: 0, kcal: 0 }));
+  add.addEventListener('click', () => { editItemRow(list, { name: '', grams: 0, kcal: 0 }, { onChange: updateTotal }); updateTotal(); });
   card.appendChild(add);
+  card.appendChild(total);
+  updateTotal();
 
   const meal = labeled(card, 'Приём пищи', mealSelect(result.meal || 'snack'));
 
@@ -789,8 +898,8 @@ function renderConfirmForm(card, result) {
   save.appendChild(icon('bi-check-lg', 'me-1'));
   save.appendChild(document.createTextNode('Сохранить'));
   save.addEventListener('click', async () => {
-    const items = Array.from(list.children).map((node) => node._value()).filter((item) => item.name);
-    if (!items.length) { toast('Нет ни одной позиции'); return; }
+    const items = selected();
+    if (!items.length) { toast(shared ? 'Отметьте, что вы ели' : 'Нет ни одной позиции'); return; }
     try {
       const saved = await api('/api/capture/confirm', {
         method: 'POST',

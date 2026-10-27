@@ -18,6 +18,7 @@ class ItemOut(BaseModel):
     protein: float
     fat: float
     carbs: float
+    confidence: float | None = None
 
 
 class ItemIn(BaseModel):
@@ -64,6 +65,8 @@ class CaptureOut(BaseModel):
     source: str | None = None
     items: list[ItemOut] = Field(default_factory=list)
     confidence: float = 0.0
+    photo_status: str | None = None
+    scene: str | None = None
     ingest_id: int | None = None
     undo_until: str | None = None
     day_status: DayStatusOut | None = None

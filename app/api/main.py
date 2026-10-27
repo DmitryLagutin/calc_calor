@@ -453,6 +453,7 @@ def _to_item_out(item: ItemDraft) -> schemas.ItemOut:
     return schemas.ItemOut(
         name=item.name, grams=item.grams, kcal=item.kcal,
         protein=dg_to_g(item.protein_dg), fat=dg_to_g(item.fat_dg), carbs=dg_to_g(item.carbs_dg),
+        confidence=item.confidence,
     )
 
 
@@ -496,6 +497,8 @@ def _to_capture_out(result: CaptureResult, today: date) -> schemas.CaptureOut:
         source=result.source.value,
         items=[_to_item_out(item) for item in result.draft.items],
         confidence=result.draft.confidence,
+        photo_status=result.draft.photo_status.value if result.draft.photo_status else None,
+        scene=result.draft.scene.value if result.draft.scene else None,
         ingest_id=result.ingest_id,
         undo_until=result.undo_until.isoformat() if result.undo_until else None,
         day_status=_to_status_out(result.status_after, today) if result.status_after else None,

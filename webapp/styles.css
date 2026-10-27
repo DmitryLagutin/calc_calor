@@ -308,3 +308,14 @@ label.btn { position: relative; }
 @keyframes up { from { transform: translateY(30px); opacity: .6; } to { transform: none; opacity: 1; } }
 .sheet__title { font-weight: 700; font-size: 1.1rem; margin-bottom: 4px; }
 .sheet .form-label { font-size: .78rem; color: var(--bs-secondary-color); margin: 10px 0 4px; }
+
+/* Список после фото: галочка «я это ел», доля, итог выбранного */
+.edit-item__head { display: flex; align-items: center; gap: 8px; }
+.edit-item__check { flex: 0 0 auto; width: 1.4em; height: 1.4em; margin: 0; }
+.edit-item__doubt { flex: 0 0 auto; font-size: .68rem; }
+.edit-item__shares { margin-top: 6px; }
+.edit-item__shares .btn { min-width: 44px; }
+.edit-item--off .form-control,
+.edit-item--off .input-group-text,
+.edit-item--off .edit-item__shares { opacity: .45; }
+.edit-total { font-weight: 700; margin-top: 4px; }

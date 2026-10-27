@@ -8,7 +8,7 @@ from datetime import date, datetime, timedelta, timezone
 from enum import Enum
 
 from app.core.units import format_kcal
-from app.diary.models import MEAL_LABELS, Entry, FoodDraft, ItemDraft, Meal, Source
+from app.diary.models import MEAL_LABELS, Entry, FoodDraft, ItemDraft, Meal, PhotoStatus, Scene, Source
 from app.diary.repository import DiaryError, EntryRepo
 from app.nutrition.service import DayStatus, NutritionService
 from app.parser.service import ParsedInput
@@ -90,18 +90,23 @@ class CaptureService:
             return CaptureResult(status=CaptureStatus.QUESTION, **base)
 
         if parsed.is_empty:
-            message = (
-                "Не нашёл еду на фото. Переснимите поближе или скажите голосом."
-                if source is Source.PHOTO
-                else "Не понял, что именно было съедено. Скажите ещё раз, например «гречка с котлетой»."
-            )
+            if source is not Source.PHOTO:
+                message = "Не понял, что именно было съедено. Скажите ещё раз, например «гречка с котлетой»."
+            elif draft.photo_status is PhotoStatus.NO_FOOD:
+                message = "Не нашёл еду на фото. Подскажите, что на нём, — распознаю ещё раз."
+            else:
+                message = "Не могу разобрать, что на фото. Подскажите, что это, — распознаю ещё раз."
             return CaptureResult(status=CaptureStatus.NEEDS_FOOD, message=message, **base)
 
         # По фото масса порции всегда оценка, поэтому показываем её на правку
         if source is Source.PHOTO or draft.confidence < self._threshold:
             return CaptureResult(
                 status=CaptureStatus.NEEDS_CONFIRMATION,
-                message="Проверьте блюда и порции" if source is Source.PHOTO else "Проверьте, верно ли я понял",
+                message=(
+                    "Отметьте, что ели, и выберите свою долю"
+                    if draft.scene is Scene.TABLE
+                    else "Проверьте блюда и порции" if source is Source.PHOTO else "Проверьте, верно ли я понял"
+                ),
                 **base,
             )
 

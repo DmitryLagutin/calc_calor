@@ -6,8 +6,9 @@ import io
 
 from PIL import Image, ImageOps, UnidentifiedImageError
 
-MAX_SIDE = 1600
-JPEG_QUALITY = 85
+# Крупнее, чем для чека: на упаковке мелкая таблица пищевой ценности
+MAX_SIDE = 2048
+JPEG_QUALITY = 90
 
 
 class ImageError(ValueError):
