@@ -8,7 +8,14 @@ from datetime import date, datetime, timezone
 
 from aiogram import Bot, Dispatcher
 from aiogram.filters import Command
-from aiogram.types import BufferedInputFile, InlineKeyboardButton, InlineKeyboardMarkup, Message, WebAppInfo
+from aiogram.types import (
+    BufferedInputFile,
+    InlineKeyboardButton,
+    InlineKeyboardMarkup,
+    MenuButtonWebApp,
+    Message,
+    WebAppInfo,
+)
 
 from app.alerts.service import AlertService
 from app.api.main import AppContext
@@ -64,6 +71,15 @@ def build_dispatcher(context: AppContext, webapp_url: str) -> Dispatcher:
             display_name=message.from_user.full_name,
             timezone_name=context.settings.default_timezone,
         )
+        # Общая кнопка меню у этого бота Telegram не применял, поэтому ставим
+        # кнопку «Калории» рядом с полем ввода в конкретном чате
+        try:
+            await message.bot.set_chat_menu_button(
+                chat_id=message.chat.id,
+                menu_button=MenuButtonWebApp(text="Калории", web_app=WebAppInfo(url=webapp_url)),
+            )
+        except Exception as exc:  # без кнопки бот всё равно работает
+            logger.warning("не удалось поставить кнопку меню: %s", exc)
         await message.answer(
             "Говорите, что съели, или фотографируйте тарелку — я посчитаю калории "
             "и подскажу, сколько ещё можно съесть сегодня.",
