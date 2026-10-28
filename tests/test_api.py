@@ -455,3 +455,15 @@ def test_few_days_of_records_use_the_norm(env):
 
     assert goal["intake_source"] == "target" and goal["intake_days"] == 1
     assert goal["intake"] == round(1830 * 1.55 * 0.85)  # 10·85 + 6,25·180 − 5·30 + 5 = 1830
+
+
+
+def test_shell_is_revalidated_and_versioned(env):
+    client, *_ = env
+
+    page = client.get("/")
+
+    assert page.headers["cache-control"] == "no-cache"
+    assert 'static/app.js?v=' in page.text and 'static/styles.css?v=' in page.text
+    assert client.get("/static/app.js").headers["cache-control"] == "no-cache"
+    assert "cache-control" not in client.get("/api/health").headers or client.get("/api/health").headers["cache-control"] != "no-cache"

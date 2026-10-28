@@ -8,7 +8,7 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 
 from fastapi import Depends, FastAPI, File, Form, Header, HTTPException, Query, UploadFile
-from fastapi.responses import FileResponse, Response
+from fastapi.responses import FileResponse, HTMLResponse, Response
 from fastapi.staticfiles import StaticFiles
 
 from app.alerts.service import AlertService, Notifier
@@ -408,9 +408,24 @@ def create_app(context: AppContext | None = None) -> FastAPI:
     if WEBAPP_DIR.exists():
         app.mount("/static", StaticFiles(directory=WEBAPP_DIR), name="static")
 
+        # Без явного запрета Telegram WebView держал старые index.html и app.js
+        # по своей эвристике, и обновления не доезжали до телефона. no-cache —
+        # не «не хранить», а «каждый раз сверяться»: неизменный файл вернётся 304.
+        @app.middleware("http")
+        async def revalidate_shell(request, call_next):
+            response = await call_next(request)
+            if not request.url.path.startswith("/api/"):
+                response.headers["Cache-Control"] = "no-cache"
+            return response
+
         @app.get("/")
         def index():
-            return FileResponse(WEBAPP_DIR / "index.html")
+            # Версия в ссылках на скрипт и стили: после деплоя это другие адреса,
+            # и даже упрямый кэш возьмёт свежие файлы
+            html = (WEBAPP_DIR / "index.html").read_text(encoding="utf-8")
+            for name in ("app.js", "styles.css"):
+                html = html.replace(f"static/{name}\"", f"static/{name}?v={_asset_version(name)}\"")
+            return HTMLResponse(html)
 
         # Оба файла отдаются с корня приложения намеренно: область действия
         # service worker ограничена каталогом, из которого он загружен, а он
@@ -425,6 +440,13 @@ def create_app(context: AppContext | None = None) -> FastAPI:
             return FileResponse(WEBAPP_DIR / "manifest.json", media_type="application/manifest+json")
 
     return app
+
+
+def _asset_version(name: str) -> str:
+    """Короткий отпечаток содержимого файла: меняется ровно тогда, когда меняется файл."""
+    import hashlib
+
+    return hashlib.sha256((WEBAPP_DIR / name).read_bytes()).hexdigest()[:10]
 
 
 def _meal(value: str) -> Meal:
