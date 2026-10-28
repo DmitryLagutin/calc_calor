@@ -143,4 +143,74 @@ def test_eta_moves_by_days_not_weeks():
 
     assert before.days == math.ceil(13 * 7700 / 1400)          # 72 дня
     assert after.days - before.days == 2                         # +0,3 кг ≈ +1,65 дня
-    assert before.weeks == after.weeks                           # по неделям разницы не было бы видно
+
+
+
+def _rate(sex="male", age=38, height=189, activity=Activity.MODERATE):
+    from app.nutrition.targets import ACTIVITY_FACTORS
+
+    return lambda weight: bmr_mifflin(sex, age, height, weight) * ACTIVITY_FACTORS[activity]
+
+
+def test_weekly_plan_reaches_goal_on_last_row():
+    rate = _rate()
+    progress = goal_progress(110, 110, 95, expenditure=round(rate(110)), intake_target=1800, expenditure_at=rate)
+
+    plan = progress.plan
+    assert [point.week for point in plan] == list(range(1, len(plan) + 1))
+    assert plan[-1].reaches_goal and plan[-1].weight_kg == 95 and plan[-1].days == progress.days
+    assert not any(point.reaches_goal for point in plan[:-1])
+    assert all(point.weight_kg > 95 for point in plan[:-1])
+    assert len(plan) == math.ceil(progress.days / 7)
+
+
+def test_weekly_loss_does_not_grow_as_weight_drops():
+    rate = _rate()
+    progress = goal_progress(110, 110, 95, expenditure=round(rate(110)), intake_target=1800, expenditure_at=rate)
+
+    losses = [-point.change_kg for point in progress.plan[:-1]]  # последняя неделя неполная
+    assert losses == sorted(losses, reverse=True)
+    assert losses[0] > losses[-1]
+
+
+def test_adaptive_forecast_is_slower_than_linear():
+    rate = _rate()
+    adaptive = goal_progress(110, 110, 95, expenditure=round(rate(110)), intake_target=1800, expenditure_at=rate)
+    linear = goal_progress(110, 110, 95, expenditure=round(rate(110)), intake_target=1800)
+
+    assert adaptive.days > linear.days
+
+
+def test_four_week_forecast_matches_plan():
+    rate = _rate()
+    progress = goal_progress(110, 110, 95, expenditure=round(rate(110)), intake_target=1800, expenditure_at=rate)
+
+    assert progress.plan[3].weight_kg == progress.forecast_kg
+
+
+def test_no_plan_when_eating_away_from_goal():
+    progress = goal_progress(100, 100, 90, expenditure=2500, intake_target=2000, actual_intake=2800, intake_days=7)
+
+    assert progress.plan == () and not progress.plan_truncated
+    assert progress.forecast_kg > 100
+
+
+def test_plan_is_capped_at_a_year():
+    # дефицит 50 ккал в день: до цели ~4 года
+    progress = goal_progress(100, 100, 90, expenditure=2500, intake_target=2450)
+
+    assert progress.days is None
+    assert len(progress.plan) == 52 and progress.plan_truncated
+    assert not any(point.reaches_goal for point in progress.plan)
+    assert progress.plan[-1].weight_kg > 90
+
+
+def test_universal_for_any_start_weight():
+    rate = _rate()
+    durations = []
+    for current in (110, 130, 150):
+        progress = goal_progress(current, current, 95, expenditure=round(rate(current)), intake_target=1800,
+                                 expenditure_at=rate)
+        assert progress.plan[-1].reaches_goal
+        durations.append(len(progress.plan))
+    assert durations == sorted(durations) and durations[0] < durations[-1]

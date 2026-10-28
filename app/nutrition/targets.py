@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass
+from collections.abc import Callable
+from dataclasses import dataclass, field
 from datetime import date
 from enum import Enum
 
@@ -142,6 +143,19 @@ KCAL_PER_KG = 7700
 # с 578 ккал обещал похудение на 15 кг за 6 недель
 MIN_INTAKE_DAYS = 3
 FORECAST_DAYS = 28
+# План дальше года не строим: при таком темпе цифры уже не про план
+PLAN_MAX_WEEKS = 52
+
+
+@dataclass(frozen=True, slots=True)
+class WeekPoint:
+    """Конец недели плана: через сколько дней, какой вес, сколько ушло за неделю."""
+
+    week: int
+    days: int
+    weight_kg: float
+    change_kg: float
+    reaches_goal: bool
 
 
 @dataclass(frozen=True, slots=True)
@@ -162,6 +176,8 @@ class GoalProgress:
     days: int | None             # то же в днях — для даты: недели сдвигали её шагами по 7 дней
     weeks_by_target: int | None  # если держать норму
     forecast_kg: float | None    # вес через FORECAST_DAYS дней при таком питании
+    plan: tuple[WeekPoint, ...] = field(default_factory=tuple)  # по неделям до цели
+    plan_truncated: bool = False  # до цели дальше PLAN_MAX_WEEKS недель
     previous_kg: float | None = None
     previous_day: date | None = None
 
@@ -180,16 +196,66 @@ def tdee(profile: Profile) -> int | None:
     return round(raw * ACTIVITY_FACTORS[profile.activity])
 
 
-def _days(left_kg: float, delta: int | None) -> int | None:
-    if delta is None or delta <= 0 or left_kg <= 0:
-        return None
-    return max(1, math.ceil(left_kg * KCAL_PER_KG / delta))
+@dataclass(frozen=True, slots=True)
+class _Simulation:
+    days_to_goal: int | None
+    weights: list[float]  # вес на конец каждого дня, weights[0] — сегодня
 
 
-def _weeks(left_kg: float, delta: int | None) -> int | None:
-    if delta is None or delta <= 0 or left_kg <= 0:
-        return None
-    return max(1, round(left_kg * KCAL_PER_KG / delta / 7))
+def _simulate(
+    current_kg: float,
+    target_kg: float,
+    losing: bool,
+    intake: int,
+    expenditure_at: Callable[[float], float],
+    min_days: int = FORECAST_DAYS,
+) -> _Simulation:
+    """Вес по дням при неизменном питании.
+
+    Расход пересчитывается под вес каждый день: худеющий тратит меньше,
+    и каждый следующий килограмм уходит чуть медленнее. Линейный прогноз
+    этого не видел и обещал цель раньше, чем она достижима.
+    """
+    weight = current_kg
+    weights = [weight]
+    days_to_goal: int | None = None
+    for day in range(1, PLAN_MAX_WEEKS * 7 + 1):
+        weight += (intake - expenditure_at(weight)) / KCAL_PER_KG
+        weights.append(weight)
+        if days_to_goal is None and (weight <= target_kg if losing else weight >= target_kg):
+            days_to_goal = day
+        if days_to_goal is not None and day >= min_days:
+            break
+    return _Simulation(days_to_goal, weights)
+
+
+def _plan(simulation: _Simulation, target_kg: float, losing: bool) -> tuple[tuple[WeekPoint, ...], bool]:
+    """Неделя за неделей до цели; последняя строка — день достижения цели.
+
+    Цель дальше года, но вес к ней идёт — показываем год и помечаем,
+    что до цели дальше. Вес от цели уходит — плана нет.
+    """
+    weights = simulation.weights
+    goal_day = simulation.days_to_goal
+    if goal_day is None:
+        moving = weights[-1] < weights[0] if losing else weights[-1] > weights[0]
+        if not moving or len(weights) <= PLAN_MAX_WEEKS * 7:
+            return (), False
+        last_week = PLAN_MAX_WEEKS + 1  # за пределами плана
+    else:
+        last_week = math.ceil(goal_day / 7)
+    points: list[WeekPoint] = []
+    previous = weights[0]
+    for week in range(1, min(last_week, PLAN_MAX_WEEKS) + 1):
+        reaches = week == last_week
+        day = goal_day if reaches else week * 7  # type: ignore[assignment]
+        weight = target_kg if reaches else weights[day]
+        points.append(WeekPoint(
+            week=week, days=day, weight_kg=round(weight, 1),
+            change_kg=round(weight - previous, 1), reaches_goal=reaches,
+        ))
+        previous = weight
+    return tuple(points), last_week > PLAN_MAX_WEEKS
 
 
 def goal_progress(
@@ -201,6 +267,7 @@ def goal_progress(
     intake_target: int,
     actual_intake: int | None = None,
     intake_days: int = 0,
+    expenditure_at: Callable[[float], float] | None = None,
 ) -> GoalProgress | None:
     """Прогресс к целевому весу, срок и прогноз веса.
 
@@ -228,10 +295,22 @@ def goal_progress(
     intake = actual_intake if use_actual else intake_target
     delta = delta_for(intake)
     left_kg = round(max(0.0, left), 1)
+
     forecast = None
+    days = weeks = weeks_by_target = None
+    plan: tuple[WeekPoint, ...] = ()
+    truncated = False
     if expenditure is not None:
-        # Знак как у изменения веса: едим больше расхода — вес растёт
-        forecast = round(current_kg + (intake - expenditure) * FORECAST_DAYS / KCAL_PER_KG, 1)
+        # Без профиля для пересчёта расхода — постоянный расход
+        rate = expenditure_at or (lambda _weight: expenditure)
+        simulation = _simulate(current_kg, target_kg, losing, intake, rate)
+        forecast = round(simulation.weights[min(FORECAST_DAYS, len(simulation.weights) - 1)], 1)
+        if not reached:
+            days = simulation.days_to_goal
+            weeks = max(1, round(days / 7)) if days else None
+            plan, truncated = _plan(simulation, target_kg, losing)
+            by_target = _simulate(current_kg, target_kg, losing, intake_target, rate).days_to_goal
+            weeks_by_target = max(1, round(by_target / 7)) if by_target else None
     return GoalProgress(
         start_kg=start_kg,
         current_kg=current_kg,
@@ -245,8 +324,10 @@ def goal_progress(
         intake_days=intake_days,
         intake_source="actual" if use_actual else "target",
         daily_delta_kcal=delta,
-        weeks=None if reached else _weeks(left_kg, delta),
-        days=None if reached else _days(left_kg, delta),
-        weeks_by_target=None if reached else _weeks(left_kg, delta_for(intake_target)),
+        weeks=weeks,
+        days=days,
+        weeks_by_target=weeks_by_target,
         forecast_kg=forecast,
+        plan=plan,
+        plan_truncated=truncated,
     )

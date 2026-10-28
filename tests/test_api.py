@@ -345,8 +345,11 @@ def test_goal_indicator_uses_what_user_actually_eats(env):
     assert goal["intake"] == 2200 and goal["intake_days"] == 3
     assert goal["intake_source"] == "actual"
     assert goal["expenditure"] == 2759
-    assert goal["weeks"] == round(5 * 7700 / (2759 - 2200) / 7)
-    assert goal["eta"] is not None
+    # Расход падает вместе с весом, поэтому срок не короче линейной оценки
+    assert goal["weeks"] >= round(5 * 7700 / (2759 - 2200) / 7)
+    assert goal["eta"] == goal["plan"][-1]["day"]
+    assert goal["plan"][-1]["reaches_goal"] and goal["plan"][-1]["weight_kg"] == 75
+    assert len(goal["plan"]) == -(-(date.fromisoformat(goal["eta"]) - today()).days // 7)
 
 
 def test_no_goal_without_target_weight(env):

@@ -529,6 +529,14 @@ def _to_goal_out(progress: GoalProgress | None, today: date) -> schemas.GoalOut 
         previous_kg=progress.previous_kg,
         previous_day=progress.previous_day,
         change_kg=progress.change_kg,
+        plan=[
+            schemas.WeekOut(
+                week=point.week, day=today + timedelta(days=point.days), weight_kg=point.weight_kg,
+                change_kg=point.change_kg, reaches_goal=point.reaches_goal,
+            )
+            for point in progress.plan
+        ],
+        plan_truncated=progress.plan_truncated,
     )
 
 

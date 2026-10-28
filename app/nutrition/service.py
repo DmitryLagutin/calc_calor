@@ -8,7 +8,15 @@ from datetime import date, timedelta
 
 from app.core.units import format_kcal
 from app.diary.repository import DiaryError, EntryRepo, Totals, UserRepo
-from app.nutrition.targets import GoalProgress, Targets, compute_targets, goal_progress, tdee
+from app.nutrition.targets import (
+    ACTIVITY_FACTORS,
+    GoalProgress,
+    Targets,
+    bmr_mifflin,
+    compute_targets,
+    goal_progress,
+    tdee,
+)
 
 # Среднее «сколько ем» — по последним двум неделям с записями, без сегодняшнего
 # дня: он ещё не закончен и занизил бы среднее
@@ -99,6 +107,7 @@ class NutritionService:
             intake_target=compute_targets(profile).kcal,
             actual_intake=average,
             intake_days=days,
+            expenditure_at=_expenditure_at(profile),
         )
         previous = self._users.previous_weight(user_id, today)
         if progress is None or previous is None:
@@ -136,6 +145,14 @@ class NutritionService:
             points.append(DayPoint(day=current, eaten=by_day.get(current, Totals()), target_kcal=target))
             current += timedelta(days=1)
         return points
+
+
+def _expenditure_at(profile):
+    """Расход как функция веса: при похудении он снижается вместе с весом."""
+    if not profile.is_complete:
+        return None
+    factor = ACTIVITY_FACTORS[profile.activity]
+    return lambda weight: bmr_mifflin(profile.sex, profile.age, profile.height_cm, weight) * factor
 
 
 def _day_word(day: date, today: date) -> str:

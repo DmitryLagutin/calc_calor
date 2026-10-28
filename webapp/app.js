@@ -334,7 +334,14 @@ function goalForecast(goal) {
     : 'Если держать норму ' + kcal(goal.intake);
   const weeks = Math.round(goal.forecast_days / 7);
   let forecast = basis + ' через ' + weeks + ' нед. будет ~' + kg(goal.forecast_kg);
-  if (goal.weeks) {
+  const goalWeek = goal.plan && goal.plan.length && goal.plan[goal.plan.length - 1].reaches_goal
+    ? goal.plan[goal.plan.length - 1].week : null;
+  if (goalWeek) {
+    // Недели — из того же плана, что ниже, чтобы цифры не расходились
+    forecast += ', цель — на ' + goalWeek + '-й неделе' + (goal.eta ? ', примерно к ' + longDate(goal.eta) : '');
+  } else if (goal.plan_truncated) {
+    forecast += ', до цели больше года';
+  } else if (goal.weeks) {
     forecast += ', цель — ' + weeksText(goal.weeks) + (goal.eta ? ', примерно к ' + longDate(goal.eta) : '');
   } else {
     forecast += '. ' + (goal.losing ? 'Вес не снижается' : 'Вес не растёт')
@@ -351,6 +358,48 @@ function goalForecast(goal) {
       + (goal.intake_days ? ' (сейчас ' + goal.intake_days + ' из ' + MIN_INTAKE_DAYS + ')' : '') + '.');
   }
   return lines;
+}
+
+// План по неделям: какой вес ждать на конце каждой недели при нынешнем
+// питании. Первые недели видны сразу, остальные — по кнопке.
+const PLAN_VISIBLE = 4;
+
+function renderPlan(goal) {
+  if (!goal.plan || !goal.plan.length) return null;
+  const box = el('div', 'plan');
+  const title = el('div', 'plan__title');
+  title.appendChild(icon('bi-calendar-week', 'me-1'));
+  const last = goal.plan[goal.plan.length - 1];
+  title.appendChild(document.createTextNode(goal.plan_truncated
+    ? 'План на год — до цели дальше'
+    : 'План по неделям — цель на ' + last.week + '-й неделе'));
+  box.appendChild(title);
+
+  const rows = el('div', 'plan__rows');
+  goal.plan.forEach((point, index) => {
+    const row = el('div', 'plan__row' + (point.reaches_goal ? ' plan__row--goal' : '') + (index >= PLAN_VISIBLE ? ' plan__row--more' : ''));
+    row.appendChild(el('span', 'plan__week', point.reaches_goal ? 'Цель' : 'Нед. ' + point.week));
+    row.appendChild(el('span', 'plan__date', (point.reaches_goal ? '' : 'до ') + shortDate(point.day)));
+    row.appendChild(el('span', 'plan__weight', kg(point.weight_kg)));
+    row.appendChild(el('span', 'plan__change ' + (point.change_kg === 0 ? '' : ((goal.losing ? point.change_kg < 0 : point.change_kg > 0) ? 'text-success' : 'text-danger')),
+      signedKg(point.change_kg).replace('без изменений', '0')));
+    rows.appendChild(row);
+  });
+  box.appendChild(rows);
+
+  if (goal.plan.length > PLAN_VISIBLE) {
+    const toggle = el('button', 'btn btn-link btn-sm px-0', 'Показать все ' + goal.plan.length + ' нед.');
+    toggle.type = 'button';
+    toggle.addEventListener('click', () => {
+      const open = box.classList.toggle('plan--open');
+      toggle.textContent = open ? 'Свернуть' : 'Показать все ' + goal.plan.length + ' нед.';
+    });
+    box.appendChild(toggle);
+  }
+  if (goal.plan_truncated) {
+    box.appendChild(el('div', 'small text-body-secondary', 'При таком питании до цели больше года.'));
+  }
+  return box;
 }
 
 // Один и тот же индикатор — на главном экране и в профиле
@@ -399,6 +448,8 @@ function renderGoal(box, goal) {
     eta.appendChild(el('div', index === 0 ? '' : 'small text-body-secondary mt-1', line));
   });
   box.appendChild(eta);
+  const plan = renderPlan(goal);
+  if (plan) box.appendChild(plan);
 }
 
 function askWeight(current) {

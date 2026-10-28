@@ -105,6 +105,14 @@ class EntryPatch(BaseModel):
     day: date | None = None
 
 
+class WeekOut(BaseModel):
+    week: int
+    day: date
+    weight_kg: float
+    change_kg: float
+    reaches_goal: bool
+
+
 class GoalOut(BaseModel):
     start_kg: float
     current_kg: float
@@ -126,6 +134,8 @@ class GoalOut(BaseModel):
     previous_kg: float | None
     previous_day: date | None
     change_kg: float | None
+    plan: list[WeekOut] = []
+    plan_truncated: bool = False
 
 
 class MealOut(BaseModel):
