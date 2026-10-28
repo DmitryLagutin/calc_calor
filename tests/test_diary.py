@@ -1,4 +1,4 @@
-from datetime import date
+from datetime import date, timedelta
 
 import pytest
 
@@ -107,3 +107,37 @@ def test_profile_validation(users, user):
     with pytest.raises(DiaryError):
         users.update(user.id, daily_digest_at="25:00")
     assert users.update(user.id, daily_digest_at="8:05").daily_digest_at == "08:05"
+
+
+
+def test_weight_gain_beyond_start_restarts_path(users, user):
+    users.update(user.id, weight_dkg=1080, target_weight_dkg=950)
+    assert users.get(user.id).start_weight_dkg == 1080
+
+    users.update(user.id, weight_dkg=1060)  # к цели — старт прежний
+    assert users.get(user.id).start_weight_dkg == 1080
+
+    users.update(user.id, weight_dkg=1100)  # от цели дальше старта — путь заново
+    assert users.get(user.id).start_weight_dkg == 1100
+
+
+def test_previous_weight_is_last_before_today(users, user):
+    users.record_weight(user.id, TODAY - timedelta(days=3), 1100)
+    users.record_weight(user.id, YESTERDAY, 1090)
+    users.record_weight(user.id, TODAY, 1085)
+
+    previous = users.previous_weight(user.id, TODAY)
+
+    assert (previous.day, previous.weight_dkg) == (YESTERDAY, 1090)
+
+
+def test_migration_backfills_history_and_restarts_old_profiles(db, users, user):
+    from app.core.db import init_schema
+
+    db.execute("UPDATE users SET weight_dkg = 1100, start_weight_dkg = 1080, target_weight_dkg = 950")
+    db.execute("DELETE FROM weights")
+
+    init_schema(db)  # повторный запуск на существующей базе
+
+    assert users.get(user.id).start_weight_dkg == 1100
+    assert [w.weight_dkg for w in users.weights(user.id)] == [1080]

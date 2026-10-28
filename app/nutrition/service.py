@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import sqlite3
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date, timedelta
 
 from app.core.units import format_kcal
@@ -91,7 +91,7 @@ class NutritionService:
             return None
         profile = UserRepo.profile(user, today)
         average, days = self.average_intake(user_id, today)
-        return goal_progress(
+        progress = goal_progress(
             (user.start_weight_dkg or user.weight_dkg) / 10,
             user.weight_dkg / 10,
             user.target_weight_dkg / 10,
@@ -100,6 +100,10 @@ class NutritionService:
             actual_intake=average,
             intake_days=days,
         )
+        previous = self._users.previous_weight(user_id, today)
+        if progress is None or previous is None:
+            return progress
+        return replace(progress, previous_kg=previous.weight_dkg / 10, previous_day=previous.day)
 
     def can_eat(self, user_id: int, kcal: int, today: date, food: str = "") -> EatAdvice:
         status = self.day_status(user_id, today)

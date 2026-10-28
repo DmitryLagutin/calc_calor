@@ -26,7 +26,7 @@ from app.diary.models import MEAL_LABELS, MEAL_ORDER, Entry, ItemDraft, Meal, So
 from app.diary.repository import DiaryError, EntryRepo, UserRepo
 from app.export.xlsx import build_workbook, default_period
 from app.nutrition.service import DayStatus, NutritionService
-from app.nutrition.targets import GoalProgress, tdee
+from app.nutrition.targets import FORECAST_DAYS, GoalProgress, tdee
 from app.nutrition.targets import ACTIVITY_LABELS, Activity, Goal, compute_targets
 from app.parser.deepseek import DeepSeekClient, ParserError
 from app.parser.images import ImageError
@@ -519,10 +519,16 @@ def _to_goal_out(progress: GoalProgress | None, today: date) -> schemas.GoalOut 
         expenditure=progress.expenditure,
         intake=progress.intake,
         intake_days=progress.intake_days,
+        intake_source=progress.intake_source,
         daily_delta_kcal=progress.daily_delta_kcal,
         weeks=progress.weeks,
         weeks_by_target=progress.weeks_by_target,
-        eta=today + timedelta(weeks=progress.weeks) if progress.weeks else None,
+        eta=today + timedelta(days=progress.days) if progress.days else None,
+        forecast_kg=progress.forecast_kg,
+        forecast_days=FORECAST_DAYS,
+        previous_kg=progress.previous_kg,
+        previous_day=progress.previous_day,
+        change_kg=progress.change_kg,
     )
 
 

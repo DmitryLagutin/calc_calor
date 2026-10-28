@@ -1,3 +1,5 @@
+import math
+
 from app.nutrition.targets import Activity, Goal, Profile, bmr_mifflin, compute_targets, goal_progress
 
 
@@ -108,3 +110,37 @@ def test_gain_goal():
     assert progress.left_kg == 8
     assert progress.percent == 20
     assert progress.daily_delta_kcal == 500
+
+
+
+def test_forecast_in_four_weeks_matches_spec():
+    progress = goal_progress(110, 110, 95, expenditure=3000, intake_target=2000, actual_intake=2230, intake_days=5)
+
+    assert progress.intake_source == "actual"
+    assert progress.forecast_kg == 107.2  # 770 ккал × 28 / 7700 = 2,8 кг
+
+
+def test_fewer_than_three_days_fall_back_to_norm():
+    progress = goal_progress(108, 110, 95, expenditure=3249, intake_target=1800, actual_intake=578, intake_days=1)
+
+    assert progress.intake_source == "target"
+    assert progress.intake == 1800
+    assert progress.weeks == round(15 * 7700 / (3249 - 1800) / 7)
+
+
+def test_eating_over_expenditure_forecasts_gain():
+    progress = goal_progress(100, 100, 90, expenditure=2500, intake_target=2000, actual_intake=2800, intake_days=7)
+
+    assert progress.weeks is None
+    assert progress.forecast_kg == 101.1
+
+
+
+def test_eta_moves_by_days_not_weeks():
+    """Взвешивание на 0,3 кг больше сдвигает дату на дни, а не на неделю."""
+    before = goal_progress(108, 108.0, 95, expenditure=3200, intake_target=1800)
+    after = goal_progress(108, 108.3, 95, expenditure=3200, intake_target=1800)
+
+    assert before.days == math.ceil(13 * 7700 / 1400)          # 72 дня
+    assert after.days - before.days == 2                         # +0,3 кг ≈ +1,65 дня
+    assert before.weeks == after.weeks                           # по неделям разницы не было бы видно

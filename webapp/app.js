@@ -310,26 +310,47 @@ async function loadToday() {
 
 // --- индикатор до цели ----------------------------------------------------
 
-function goalEtaText(goal) {
-  if (goal.reached) return 'Цель достигнута — поздравляю! Задайте новую в профиле.';
-  if (goal.expenditure == null) return 'Заполните пол, год рождения и рост в профиле — посчитаю срок.';
-  const basis = goal.intake_days
-    ? 'при вашем среднем ' + kcal(goal.intake) + ' за ' + goal.intake_days + ' дн.'
-    : 'если держать норму ' + kcal(goal.intake);
-  if (!goal.weeks) {
-    const direction = goal.losing ? 'вес не снижается' : 'вес не растёт';
-    let text = basis.charAt(0).toUpperCase() + basis.slice(1) + ' ' + direction
-      + ' (расход ' + kcal(goal.expenditure) + ').';
-    if (goal.weeks_by_target) text += ' По норме — ' + sentence(weeksText(goal.weeks_by_target));
-    return text;
+const MIN_INTAKE_DAYS = 3;
+const shortDate = (iso) => parseIso(iso).toLocaleDateString('ru-RU', { day: 'numeric', month: 'short' });
+const longDate = (iso) => parseIso(iso).toLocaleDateString('ru-RU', { day: 'numeric', month: 'long' });
+const signedKg = (value) => (value ? (value > 0 ? '+' : '−') + fmt(Math.abs(value), 1) + ' кг' : 'без изменений');
+
+// Изменение с прошлого взвешивания: к цели — зелёным, от цели — красным
+function changeTone(goal) {
+  if (!goal.change_kg) return 'text-body-secondary';
+  const towardGoal = goal.losing ? goal.change_kg < 0 : goal.change_kg > 0;
+  return towardGoal ? 'text-success' : 'text-danger';
+}
+
+// Прогноз — ответ на вопрос «куда я приду при нынешнем питании»
+function goalForecast(goal) {
+  if (goal.reached) return ['Цель достигнута — поздравляю! Задайте новую в профиле.'];
+  if (goal.expenditure == null) return ['Заполните пол, год рождения и рост в профиле — посчитаю прогноз.'];
+
+  const lines = [];
+  const actual = goal.intake_source === 'actual';
+  const basis = actual
+    ? 'При вашем питании (в среднем ' + kcal(goal.intake) + ' за ' + goal.intake_days + ' дн.)'
+    : 'Если держать норму ' + kcal(goal.intake);
+  const weeks = Math.round(goal.forecast_days / 7);
+  let forecast = basis + ' через ' + weeks + ' нед. будет ~' + kg(goal.forecast_kg);
+  if (goal.weeks) {
+    forecast += ', цель — ' + weeksText(goal.weeks) + (goal.eta ? ', примерно к ' + longDate(goal.eta) : '');
+  } else {
+    forecast += '. ' + (goal.losing ? 'Вес не снижается' : 'Вес не растёт')
+      + ': расход ' + kcal(goal.expenditure) + ' в день';
   }
-  let text = 'До цели ' + weeksText(goal.weeks) + ' ' + basis;
-  if (goal.eta) text += ' — примерно к ' + parseIso(goal.eta).toLocaleDateString('ru-RU', { day: 'numeric', month: 'long' });
-  text = sentence(text);
-  if (goal.intake_days && goal.weeks_by_target && goal.weeks_by_target !== goal.weeks) {
-    text += ' Если держать норму — ' + sentence(weeksText(goal.weeks_by_target));
+  lines.push(sentence(forecast));
+
+  if (actual && goal.weeks_by_target && goal.weeks_by_target !== goal.weeks) {
+    lines.push('Если держать норму — цель ' + sentence(weeksText(goal.weeks_by_target)));
   }
-  return text;
+  if (!actual) {
+    const need = Math.max(1, MIN_INTAKE_DAYS - goal.intake_days);
+    lines.push('Прогноз по факту появится через ' + need + ' дн. записей'
+      + (goal.intake_days ? ' (сейчас ' + goal.intake_days + ' из ' + MIN_INTAKE_DAYS + ')' : '') + '.');
+  }
+  return lines;
 }
 
 // Один и тот же индикатор — на главном экране и в профиле
@@ -348,7 +369,15 @@ function renderGoal(box, goal) {
   title.appendChild(badge);
   const words = el('div');
   words.appendChild(el('div', '', goal.reached ? 'Цель достигнута' : 'Осталось ' + kg(goal.left_kg)));
-  words.appendChild(el('div', 'small text-body-secondary fw-normal', 'Сейчас ' + kg(goal.current_kg) + ' · цель ' + kg(goal.target_kg)));
+  const sub = el('div', 'small text-body-secondary fw-normal');
+  sub.appendChild(document.createTextNode('Сейчас ' + kg(goal.current_kg)));
+  if (goal.change_kg != null && goal.previous_day) {
+    sub.appendChild(document.createTextNode(' · '));
+    sub.appendChild(el('span', 'fw-semibold ' + changeTone(goal), signedKg(goal.change_kg)));
+    sub.appendChild(document.createTextNode(' с ' + shortDate(goal.previous_day)));
+  }
+  sub.appendChild(document.createTextNode(' · цель ' + kg(goal.target_kg)));
+  words.appendChild(sub);
   title.appendChild(words);
   head.appendChild(title);
   const weigh = el('button', 'btn btn-sm btn-outline-primary rounded-pill text-nowrap');
@@ -364,12 +393,17 @@ function renderGoal(box, goal) {
   scale.appendChild(el('span', 'fw-semibold', goal.percent + '% пути'));
   scale.appendChild(el('span', '', kg(goal.target_kg)));
   box.appendChild(scale);
-  box.appendChild(el('div', 'goal__eta', goalEtaText(goal)));
+
+  const eta = el('div', 'goal__eta');
+  goalForecast(goal).forEach((line, index) => {
+    eta.appendChild(el('div', index === 0 ? '' : 'small text-body-secondary mt-1', line));
+  });
+  box.appendChild(eta);
 }
 
 function askWeight(current) {
   const { body, close } = openSheet('Вес сегодня');
-  body.appendChild(el('div', 'small text-body-secondary', 'Взвешивайтесь утром натощак — так цифры сравнимы.'));
+  body.appendChild(el('div', 'small text-body-secondary', 'Взвешивайтесь утром натощак — так цифры сравнимы. Если взвеситесь ещё раз сегодня, запишется последнее.'));
   const input = numberInput(current);
   input.classList.add('form-control-lg', 'mt-3');
   body.appendChild(input);
@@ -384,10 +418,18 @@ function askWeight(current) {
     const value = num(input);
     if (!value) { toast('Введите вес'); return; }
     try {
-      await api('/api/profile', { method: 'PATCH', body: JSON.stringify({ weight_kg: value }) });
+      const profile = await api('/api/profile', { method: 'PATCH', body: JSON.stringify({ weight_kg: value }) });
       close();
       haptic('success');
-      toast('Вес сохранён, норма пересчитана');
+      // Сразу говорим, что изменилось: иначе кажется, что взвешивание ничего не дало
+      const goal = profile.progress;
+      const parts = ['Вес ' + kg(value)];
+      if (goal && goal.change_kg != null && goal.previous_day) {
+        parts.push(signedKg(goal.change_kg) + ' с ' + shortDate(goal.previous_day));
+      }
+      if (goal && !goal.reached) parts.push('до цели ' + kg(goal.left_kg));
+      parts.push('норма ' + kcal(profile.target.kcal));
+      toast(parts.join(' · '), 5000);
       refreshCurrent();
     } catch (error) { toast(error.message); }
   });

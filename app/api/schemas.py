@@ -116,10 +116,16 @@ class GoalOut(BaseModel):
     expenditure: int | None
     intake: int | None
     intake_days: int
+    intake_source: str
     daily_delta_kcal: int | None
     weeks: int | None
     weeks_by_target: int | None
     eta: date | None
+    forecast_kg: float | None
+    forecast_days: int
+    previous_kg: float | None
+    previous_day: date | None
+    change_kg: float | None
 
 
 class MealOut(BaseModel):

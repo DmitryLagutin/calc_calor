@@ -6,7 +6,7 @@ import sqlite3
 from dataclasses import dataclass
 from datetime import date
 
-from app.core.clock import utc_now_iso
+from app.core.clock import local_today, utc_now_iso
 from app.diary.models import Entry, ItemDraft, Meal, Source, User
 from app.nutrition.targets import Activity, Goal, Profile
 
@@ -22,6 +22,12 @@ class Totals:
     fat_dg: int = 0
     carbs_dg: int = 0
     count: int = 0
+
+
+@dataclass(frozen=True, slots=True)
+class WeightPoint:
+    day: date
+    weight_dkg: int
 
 
 @dataclass(frozen=True, slots=True)
@@ -71,6 +77,11 @@ class UserRepo:
                 changes["start_weight_dkg"] = (
                     changes.get("weight_dkg") or current.weight_dkg if changes["target_weight_dkg"] else None
                 )
+        new_weight = changes.get("weight_dkg")
+        if new_weight and "start_weight_dkg" not in changes:
+            restart = self._restarted_start(current, int(new_weight))  # type: ignore[arg-type]
+            if restart is not None:
+                changes["start_weight_dkg"] = restart
         fields: list[str] = []
         values: list[object] = []
         for name, value in changes.items():
@@ -84,7 +95,47 @@ class UserRepo:
         user = self.get(user_id)
         if user is None:
             raise DiaryError("пользователь не найден")
+        if new_weight and user.weight_dkg:
+            self.record_weight(user_id, local_today(user.timezone), user.weight_dkg)
         return user
+
+    @staticmethod
+    def _restarted_start(current: User, weight_dkg: int) -> int | None:
+        """Вес ушёл от цели дальше стартового — путь начинается заново от него.
+
+        Иначе после набора полоска упиралась в 0% со старой подписью,
+        и казалось, что новое взвешивание ничего не изменило.
+        """
+        target, start = current.target_weight_dkg, current.start_weight_dkg
+        if not target or not start or start == target:
+            return None
+        losing = target < start
+        if (losing and weight_dkg > start) or (not losing and weight_dkg < start):
+            return weight_dkg
+        return None
+
+    def record_weight(self, user_id: int, day: date, weight_dkg: int) -> None:
+        """Одна запись на день: повторное взвешивание заменяет утреннее."""
+        self._db.execute(
+            "INSERT INTO weights (user_id, day, weight_dkg, created_at) VALUES (?, ?, ?, ?)"
+            " ON CONFLICT (user_id, day) DO UPDATE SET weight_dkg = excluded.weight_dkg,"
+            " created_at = excluded.created_at",
+            (user_id, day.isoformat(), weight_dkg, utc_now_iso()),
+        )
+
+    def previous_weight(self, user_id: int, before: date) -> WeightPoint | None:
+        """Последнее взвешивание до указанного дня — с ним сравниваем текущий вес."""
+        row = self._db.execute(
+            "SELECT day, weight_dkg FROM weights WHERE user_id = ? AND day < ? ORDER BY day DESC LIMIT 1",
+            (user_id, before.isoformat()),
+        ).fetchone()
+        return WeightPoint(date.fromisoformat(row["day"]), int(row["weight_dkg"])) if row else None
+
+    def weights(self, user_id: int) -> list[WeightPoint]:
+        rows = self._db.execute(
+            "SELECT day, weight_dkg FROM weights WHERE user_id = ? ORDER BY day", (user_id,)
+        ).fetchall()
+        return [WeightPoint(date.fromisoformat(row["day"]), int(row["weight_dkg"])) for row in rows]
 
     @staticmethod
     def _validate(name: str, value: object) -> object:

@@ -58,6 +58,16 @@ CREATE TABLE IF NOT EXISTS ingest_log (
     created_at     TEXT    NOT NULL
 );
 
+-- История взвешиваний: одна запись на день, последнее значение за день
+CREATE TABLE IF NOT EXISTS weights (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id    INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    day        TEXT    NOT NULL,
+    weight_dkg INTEGER NOT NULL CHECK (weight_dkg > 0),
+    created_at TEXT    NOT NULL,
+    UNIQUE (user_id, day)
+);
+
 CREATE TABLE IF NOT EXISTS alerts_sent (
     id       INTEGER PRIMARY KEY AUTOINCREMENT,
     user_id  INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -119,6 +129,23 @@ def _migrate(connection: sqlite3.Connection) -> None:
         existing = {row["name"] for row in connection.execute(f"PRAGMA table_info({table})")}
         if column not in existing:
             connection.execute(f"ALTER TABLE {table} ADD COLUMN {column} {definition}")
+    # Истории взвешиваний раньше не было: вес на старте цели — первая её
+    # точка, датой создания профиля. Иначе первое новое взвешивание не с чем
+    # было бы сравнить.
+    connection.execute(
+        "INSERT OR IGNORE INTO weights (user_id, day, weight_dkg, created_at)"
+        " SELECT u.id, substr(u.created_at, 1, 10), u.start_weight_dkg, u.created_at FROM users u"
+        " WHERE u.start_weight_dkg IS NOT NULL"
+        " AND NOT EXISTS (SELECT 1 FROM weights w WHERE w.user_id = u.id)"
+    )
+    # Вес, введённый до появления правила «ушёл от цели — путь заново»:
+    # применяем его к уже сохранённым профилям
+    connection.execute(
+        "UPDATE users SET start_weight_dkg = weight_dkg"
+        " WHERE target_weight_dkg IS NOT NULL AND start_weight_dkg IS NOT NULL AND weight_dkg IS NOT NULL"
+        " AND ((target_weight_dkg < start_weight_dkg AND weight_dkg > start_weight_dkg)"
+        "   OR (target_weight_dkg > start_weight_dkg AND weight_dkg < start_weight_dkg))"
+    )
 
 
 @contextmanager

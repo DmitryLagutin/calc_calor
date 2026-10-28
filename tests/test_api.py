@@ -332,7 +332,7 @@ def test_goal_indicator_uses_what_user_actually_eats(env):
         "activity": "moderate", "goal": "lose", "target_weight_kg": 75,
     })
     client.patch("/api/profile", json={"weight_kg": 80})
-    for offset in (1, 2):
+    for offset in (1, 2, 3):
         client.post("/api/entries", json={"name": "Еда", "kcal": 2200,
                                           "day": (today() - timedelta(days=offset)).isoformat()})
     # сегодняшний незаконченный день в среднее не входит
@@ -342,7 +342,8 @@ def test_goal_indicator_uses_what_user_actually_eats(env):
 
     assert goal["start_kg"] == 85 and goal["current_kg"] == 80 and goal["target_kg"] == 75
     assert goal["percent"] == 50 and goal["left_kg"] == 5
-    assert goal["intake"] == 2200 and goal["intake_days"] == 2
+    assert goal["intake"] == 2200 and goal["intake_days"] == 3
+    assert goal["intake_source"] == "actual"
     assert goal["expenditure"] == 2759
     assert goal["weeks"] == round(5 * 7700 / (2759 - 2200) / 7)
     assert goal["eta"] is not None
@@ -406,3 +407,48 @@ def test_no_media_files_are_left_on_server(env, tmp_path):
     leftovers = [p.name for p in tmp_path.rglob("*") if p.is_file() and not p.name.startswith("api.db")]
     assert leftovers == []
     assert all(row["raw_path"] == "" for row in ctx.db.execute("SELECT raw_path FROM ingest_log"))
+
+
+
+def test_new_weigh_in_shows_change_and_restarts_path(env):
+    client, _, ctx, _ = env
+    client.patch("/api/profile", json={
+        "sex": "male", "birth_year": today().year - 38, "height_cm": 189, "weight_kg": 108,
+        "activity": "moderate", "goal": "lose", "target_weight_kg": 95,
+    })
+    # вчерашнее взвешивание — 108 кг
+    ctx.db.execute("UPDATE weights SET day = ?", ((today() - timedelta(days=1)).isoformat(),))
+
+    profile = client.patch("/api/profile", json={"weight_kg": 110}).json()
+    goal = client.get("/api/day").json()["goal"]
+
+    assert goal["current_kg"] == 110 and goal["start_kg"] == 110
+    assert goal["left_kg"] == 15 and goal["percent"] == 0
+    assert goal["previous_kg"] == 108 and goal["change_kg"] == 2.0
+    assert goal["previous_day"] == (today() - timedelta(days=1)).isoformat()
+    assert profile["progress"]["change_kg"] == 2.0
+
+
+def test_two_weigh_ins_a_day_keep_the_last(env):
+    client, _, ctx, _ = env
+    client.patch("/api/profile", json={"weight_kg": 100, "target_weight_kg": 90})
+    client.patch("/api/profile", json={"weight_kg": 99.5})
+
+    rows = ctx.db.execute("SELECT day, weight_dkg FROM weights").fetchall()
+
+    assert [(r["day"], r["weight_dkg"]) for r in rows] == [(today().isoformat(), 995)]
+
+
+def test_few_days_of_records_use_the_norm(env):
+    client, *_ = env
+    client.patch("/api/profile", json={
+        "sex": "male", "birth_year": today().year - 30, "height_cm": 180, "weight_kg": 85,
+        "activity": "moderate", "goal": "lose", "target_weight_kg": 75,
+    })
+    client.post("/api/entries", json={"name": "Завтрак", "kcal": 578,
+                                      "day": (today() - timedelta(days=1)).isoformat()})
+
+    goal = client.get("/api/day").json()["goal"]
+
+    assert goal["intake_source"] == "target" and goal["intake_days"] == 1
+    assert goal["intake"] == round(1830 * 1.55 * 0.85)  # 10·85 + 6,25·180 − 5·30 + 5 = 1830

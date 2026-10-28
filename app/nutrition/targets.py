@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
+from datetime import date
 from enum import Enum
 
 DEFAULT_KCAL = 2000
@@ -136,6 +138,10 @@ def compute_targets(profile: Profile) -> Targets:
 
 
 KCAL_PER_KG = 7700
+# Меньше трёх дней записей — не среднее, а случайность: один неполный день
+# с 578 ккал обещал похудение на 15 кг за 6 недель
+MIN_INTAKE_DAYS = 3
+FORECAST_DAYS = 28
 
 
 @dataclass(frozen=True, slots=True)
@@ -148,11 +154,22 @@ class GoalProgress:
     reached: bool
     losing: bool
     expenditure: int | None      # суточный расход по профилю
-    intake: int | None           # сколько человек ест в среднем на самом деле
-    intake_days: int             # по скольким дням посчитано среднее
+    intake: int | None           # по какому питанию считан прогноз
+    intake_days: int             # по скольким дням посчитано фактическое среднее
+    intake_source: str           # 'actual' — по факту, 'target' — по норме
     daily_delta_kcal: int | None # дефицит при похудении, профицит при наборе
     weeks: int | None            # None — при таком питании вес к цели не движется
-    weeks_by_target: int | None  # если есть строго по норме
+    days: int | None             # то же в днях — для даты: недели сдвигали её шагами по 7 дней
+    weeks_by_target: int | None  # если держать норму
+    forecast_kg: float | None    # вес через FORECAST_DAYS дней при таком питании
+    previous_kg: float | None = None
+    previous_day: date | None = None
+
+    @property
+    def change_kg(self) -> float | None:
+        if self.previous_kg is None:
+            return None
+        return round(self.current_kg - self.previous_kg, 1)
 
 
 def tdee(profile: Profile) -> int | None:
@@ -161,6 +178,12 @@ def tdee(profile: Profile) -> int | None:
         return None
     raw = bmr_mifflin(profile.sex, profile.age, profile.height_cm, profile.weight_kg)  # type: ignore[arg-type]
     return round(raw * ACTIVITY_FACTORS[profile.activity])
+
+
+def _days(left_kg: float, delta: int | None) -> int | None:
+    if delta is None or delta <= 0 or left_kg <= 0:
+        return None
+    return max(1, math.ceil(left_kg * KCAL_PER_KG / delta))
 
 
 def _weeks(left_kg: float, delta: int | None) -> int | None:
@@ -179,11 +202,12 @@ def goal_progress(
     actual_intake: int | None = None,
     intake_days: int = 0,
 ) -> GoalProgress | None:
-    """Прогресс к целевому весу и срок.
+    """Прогресс к целевому весу, срок и прогноз веса.
 
-    Срок считается по тому, сколько человек ест на самом деле (среднее
-    за последние дни с записями): норма — это намерение, а вес меняется
-    от фактических калорий. Если записей ещё нет — по норме.
+    Срок и прогноз считаются по тому, сколько человек ест на самом деле
+    (среднее за последние дни с записями): норма — это намерение, а вес
+    меняется от фактических калорий. Пока записей меньше MIN_INTAKE_DAYS —
+    по норме.
     """
     if not (current_kg and target_kg):
         return None
@@ -200,9 +224,14 @@ def goal_progress(
             return None
         return expenditure - intake if losing else intake - expenditure
 
-    intake = actual_intake if actual_intake is not None else intake_target
+    use_actual = actual_intake is not None and intake_days >= MIN_INTAKE_DAYS
+    intake = actual_intake if use_actual else intake_target
     delta = delta_for(intake)
     left_kg = round(max(0.0, left), 1)
+    forecast = None
+    if expenditure is not None:
+        # Знак как у изменения веса: едим больше расхода — вес растёт
+        forecast = round(current_kg + (intake - expenditure) * FORECAST_DAYS / KCAL_PER_KG, 1)
     return GoalProgress(
         start_kg=start_kg,
         current_kg=current_kg,
@@ -212,9 +241,12 @@ def goal_progress(
         reached=reached,
         losing=losing,
         expenditure=expenditure,
-        intake=intake if expenditure is not None else actual_intake,
-        intake_days=intake_days if actual_intake is not None else 0,
+        intake=intake,
+        intake_days=intake_days,
+        intake_source="actual" if use_actual else "target",
         daily_delta_kcal=delta,
         weeks=None if reached else _weeks(left_kg, delta),
+        days=None if reached else _days(left_kg, delta),
         weeks_by_target=None if reached else _weeks(left_kg, delta_for(intake_target)),
+        forecast_kg=forecast,
     )
