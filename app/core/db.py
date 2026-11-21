@@ -64,6 +64,7 @@ CREATE TABLE IF NOT EXISTS weights (
     user_id    INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     day        TEXT    NOT NULL,
     weight_dkg INTEGER NOT NULL CHECK (weight_dkg > 0),
+    waist_mm   INTEGER CHECK (waist_mm > 0),
     created_at TEXT    NOT NULL,
     UNIQUE (user_id, day)
 );
@@ -76,6 +77,72 @@ CREATE TABLE IF NOT EXISTS alerts_sent (
     sent_at  TEXT    NOT NULL,
     UNIQUE (user_id, day, kind)
 );
+
+CREATE TABLE IF NOT EXISTS training_plan_days (
+    id       INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id  INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    weekday  INTEGER NOT NULL CHECK (weekday BETWEEN 0 AND 6),
+    name     TEXT    NOT NULL,
+    kind     TEXT    NOT NULL CHECK (kind IN ('strength', 'light', 'recovery')),
+    note     TEXT    NOT NULL DEFAULT '',
+    UNIQUE (user_id, weekday)
+);
+
+CREATE TABLE IF NOT EXISTS training_plan_exercises (
+    id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    day_id       INTEGER NOT NULL REFERENCES training_plan_days(id) ON DELETE CASCADE,
+    position     INTEGER NOT NULL,
+    exercise_key TEXT    NOT NULL,
+    name         TEXT    NOT NULL,
+    weight_guide TEXT    NOT NULL DEFAULT '',
+    sets         INTEGER NOT NULL CHECK (sets BETWEEN 1 AND 20),
+    reps         TEXT    NOT NULL,
+    kind         TEXT    NOT NULL CHECK (kind IN ('base', 'isolation')),
+    technique    TEXT    NOT NULL DEFAULT '',
+    demo_url     TEXT    NOT NULL DEFAULT ''
+);
+
+CREATE TABLE IF NOT EXISTS training_sessions (
+    id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id      INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    plan_day_id  INTEGER REFERENCES training_plan_days(id) ON DELETE SET NULL,
+    workout_date TEXT    NOT NULL,
+    day_name     TEXT    NOT NULL,
+    day_kind     TEXT    NOT NULL,
+    status       TEXT    NOT NULL CHECK (status IN ('in_progress', 'completed')),
+    note         TEXT    NOT NULL DEFAULT '',
+    created_at   TEXT    NOT NULL,
+    completed_at TEXT,
+    UNIQUE (user_id, workout_date)
+);
+
+CREATE TABLE IF NOT EXISTS training_exercises (
+    id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    session_id   INTEGER NOT NULL REFERENCES training_sessions(id) ON DELETE CASCADE,
+    position     INTEGER NOT NULL,
+    exercise_key TEXT    NOT NULL,
+    name         TEXT    NOT NULL,
+    weight_guide TEXT    NOT NULL DEFAULT '',
+    reps         TEXT    NOT NULL,
+    kind         TEXT    NOT NULL,
+    technique    TEXT    NOT NULL DEFAULT '',
+    demo_url     TEXT    NOT NULL DEFAULT ''
+);
+
+CREATE TABLE IF NOT EXISTS training_sets (
+    id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    exercise_id  INTEGER NOT NULL REFERENCES training_exercises(id) ON DELETE CASCADE,
+    set_number   INTEGER NOT NULL,
+    weight_dkg   INTEGER CHECK (weight_dkg >= 0),
+    reps         INTEGER CHECK (reps >= 0),
+    completed    INTEGER NOT NULL DEFAULT 0,
+    UNIQUE (exercise_id, set_number)
+);
+
+CREATE INDEX IF NOT EXISTS idx_training_plan_exercise ON training_plan_exercises (day_id, position);
+CREATE INDEX IF NOT EXISTS idx_training_sessions ON training_sessions (user_id, workout_date);
+CREATE INDEX IF NOT EXISTS idx_training_exercises ON training_exercises (session_id, position);
+CREATE INDEX IF NOT EXISTS idx_training_sets ON training_sets (exercise_id, set_number);
 
 CREATE INDEX IF NOT EXISTS idx_entries_user_day ON entries (user_id, eaten_on);
 CREATE INDEX IF NOT EXISTS idx_entries_ingest   ON entries (user_id, ingest_id);
@@ -121,6 +188,7 @@ def init_schema(connection: sqlite3.Connection) -> None:
 _ADDED_COLUMNS = (
     ("users", "target_weight_dkg", "INTEGER"),
     ("users", "start_weight_dkg", "INTEGER"),
+    ("weights", "waist_mm", "INTEGER CHECK (waist_mm > 0)"),
 )
 
 

@@ -31,6 +31,7 @@ from app.nutrition.targets import ACTIVITY_LABELS, Activity, Goal, compute_targe
 from app.parser.deepseek import DeepSeekClient, ParserError
 from app.parser.images import ImageError
 from app.parser.service import ParserService
+from app.training.repository import TrainingError, TrainingNotFound, TrainingRepository
 
 WEBAPP_DIR = Path(__file__).resolve().parents[2] / "webapp"
 
@@ -46,6 +47,7 @@ class AppContext:
         init_schema(self.db)
         self.users = UserRepo(self.db)
         self.entries = EntryRepo(self.db)
+        self.training = TrainingRepository(self.db)
         self.nutrition = NutritionService(self.db)
         self.asr = build_asr(settings)
         self.parser = ParserService(
@@ -251,6 +253,127 @@ def create_app(context: AppContext | None = None) -> FastAPI:
             raise HTTPException(status_code=404, detail="Запись не найдена")
         return {"ok": True}
 
+    # --- тренировки --------------------------------------------------------
+
+    def training_period(
+        user: User, date_from: date | None, date_to: date | None, default_days: int = 90
+    ) -> tuple[date, date]:
+        end = date_to or local_today(user.timezone)
+        start = date_from or end - timedelta(days=default_days - 1)
+        if start > end:
+            start, end = end, start
+        if (end - start).days + 1 > 366:
+            raise HTTPException(status_code=422, detail="Период не длиннее года")
+        return start, end
+
+    @app.get("/api/training/calendar")
+    def training_calendar(
+        year: int = Query(ge=2000, le=2100),
+        month: int = Query(ge=1, le=12),
+        user: User = Depends(current_user),
+    ):
+        return ctx.training.calendar(user.id, year, month)
+
+    @app.get("/api/training/day")
+    def training_day(day: date, user: User = Depends(current_user)):
+        return ctx.training.day(user.id, day)
+
+    @app.put("/api/training/days/{weekday}")
+    def update_training_day(
+        weekday: int, payload: schemas.TrainingDayIn, user: User = Depends(current_user)
+    ):
+        if not 0 <= weekday <= 6:
+            raise HTTPException(status_code=422, detail="День недели: от 0 до 6")
+        try:
+            return ctx.training.update_plan_day(
+                user.id, weekday, payload.model_dump()
+            )
+        except TrainingError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+    @app.post("/api/training/sessions")
+    def start_training(payload: schemas.TrainingSessionIn, user: User = Depends(current_user)):
+        if payload.day > local_today(user.timezone):
+            raise HTTPException(status_code=422, detail="Будущую тренировку нельзя начать заранее")
+        try:
+            return ctx.training.create_session(user.id, payload.day)
+        except TrainingError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+    @app.patch("/api/training/sessions/{session_id}")
+    def update_training_session(
+        session_id: int, payload: schemas.TrainingSessionPatch, user: User = Depends(current_user)
+    ):
+        try:
+            return ctx.training.update_session(
+                user.id, session_id, payload.model_dump(exclude_unset=True)
+            )
+        except TrainingNotFound as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        except TrainingError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+    @app.patch("/api/training/sets/{set_id}")
+    def update_training_set(
+        set_id: int, payload: schemas.TrainingSetPatch, user: User = Depends(current_user)
+    ):
+        changes = payload.model_dump(exclude_unset=True)
+        if "weight_kg" in changes:
+            weight = changes.pop("weight_kg")
+            changes["weight_dkg"] = round(weight * 10) if weight is not None else None
+        try:
+            return ctx.training.update_set(user.id, set_id, changes)
+        except TrainingNotFound as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+    @app.get("/api/training/history")
+    def training_history(
+        date_from: date | None = Query(default=None),
+        date_to: date | None = Query(default=None),
+        user: User = Depends(current_user),
+    ):
+        start, end = training_period(user, date_from, date_to, default_days=180)
+        return {"date_from": start, "date_to": end, "items": ctx.training.history(user.id, start, end)}
+
+    @app.get("/api/training/progress")
+    def training_progress(
+        exercise_key: str = Query(min_length=1, max_length=80),
+        date_from: date | None = Query(default=None),
+        date_to: date | None = Query(default=None),
+        user: User = Depends(current_user),
+    ):
+        start, end = training_period(user, date_from, date_to, default_days=180)
+        return {
+            "exercise_key": exercise_key,
+            "items": ctx.training.progress(user.id, exercise_key, start, end),
+        }
+
+    @app.get("/api/training/metrics")
+    def training_metrics(
+        date_from: date | None = Query(default=None),
+        date_to: date | None = Query(default=None),
+        user: User = Depends(current_user),
+    ):
+        start, end = training_period(user, date_from, date_to, default_days=30)
+        return ctx.training.metrics(user.id, start, end)
+
+    @app.put("/api/training/metrics")
+    def save_training_metrics(payload: schemas.BodyMetricIn, user: User = Depends(current_user)):
+        today = local_today(user.timezone)
+        if payload.day > today:
+            raise HTTPException(status_code=422, detail="Измерение нельзя записать в будущий день")
+        weight_dkg = round(payload.weight_kg * 10) if payload.weight_kg is not None else None
+        waist_mm = round(payload.waist_cm * 10) if payload.waist_cm is not None else None
+        try:
+            if payload.day == today and weight_dkg is not None:
+                ctx.users.update(user.id, weight_dkg=weight_dkg)
+            ctx.training.save_metric(
+                user.id, payload.day, weight_dkg=weight_dkg, waist_mm=waist_mm
+            )
+        except (TrainingError, DiaryError) as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        return ctx.training.metrics(user.id, payload.day, payload.day)
+
     # --- аналитика и вопросы ----------------------------------------------
 
     @app.get("/api/report", response_model=schemas.ReportOut)
@@ -423,7 +546,7 @@ def create_app(context: AppContext | None = None) -> FastAPI:
             # Версия в ссылках на скрипт и стили: после деплоя это другие адреса,
             # и даже упрямый кэш возьмёт свежие файлы
             html = (WEBAPP_DIR / "index.html").read_text(encoding="utf-8")
-            for name in ("app.js", "styles.css"):
+            for name in ("app.js", "training.js", "styles.css"):
                 html = html.replace(f"static/{name}\"", f"static/{name}?v={_asset_version(name)}\"")
             return HTMLResponse(html)
 

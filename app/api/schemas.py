@@ -7,8 +7,9 @@
 from __future__ import annotations
 
 from datetime import date
+from urllib.parse import urlparse
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 
 class ItemOut(BaseModel):
@@ -232,3 +233,72 @@ class ProfileIn(BaseModel):
     daily_digest_at: str | None = None
     daily_digest_on: bool | None = None
     over_alerts_on: bool | None = None
+
+
+class TrainingPlanExerciseIn(BaseModel):
+    exercise_key: str = Field(default="", max_length=80)
+    name: str = Field(min_length=1, max_length=120)
+    weight_guide: str = Field(default="", max_length=80)
+    sets: int = Field(ge=1, le=20)
+    reps: str = Field(min_length=1, max_length=30)
+    kind: str = "base"
+    technique: str = Field(default="", max_length=3000)
+    demo_url: str = Field(default="", max_length=500)
+
+    @field_validator("kind")
+    @classmethod
+    def valid_kind(cls, value: str) -> str:
+        if value not in ("base", "isolation"):
+            raise ValueError("тип: base или isolation")
+        return value
+
+    @field_validator("demo_url")
+    @classmethod
+    def valid_demo_url(cls, value: str) -> str:
+        value = value.strip()
+        if value:
+            parsed = urlparse(value)
+            if parsed.scheme not in ("http", "https") or not parsed.netloc:
+                raise ValueError("ссылка должна начинаться с http:// или https://")
+        return value
+
+
+class TrainingDayIn(BaseModel):
+    name: str = Field(min_length=1, max_length=120)
+    kind: str
+    note: str = Field(default="", max_length=2000)
+    exercises: list[TrainingPlanExerciseIn] = Field(default_factory=list, max_length=20)
+
+    @field_validator("kind")
+    @classmethod
+    def valid_kind(cls, value: str) -> str:
+        if value not in ("strength", "light", "recovery"):
+            raise ValueError("неизвестный тип дня")
+        return value
+
+
+class TrainingSessionIn(BaseModel):
+    day: date
+
+
+class TrainingSessionPatch(BaseModel):
+    note: str | None = Field(default=None, max_length=2000)
+    status: str | None = None
+
+
+class TrainingSetPatch(BaseModel):
+    weight_kg: float | None = Field(default=None, ge=0, le=1000)
+    reps: int | None = Field(default=None, ge=0, le=100)
+    completed: bool | None = None
+
+
+class BodyMetricIn(BaseModel):
+    day: date
+    weight_kg: float | None = Field(default=None, ge=30, le=350)
+    waist_cm: float | None = Field(default=None, ge=30, le=250)
+
+    @model_validator(mode="after")
+    def has_measurement(self) -> "BodyMetricIn":
+        if self.weight_kg is None and self.waist_cm is None:
+            raise ValueError("укажите вес или обхват талии")
+        return self
