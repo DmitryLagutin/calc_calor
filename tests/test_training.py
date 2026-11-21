@@ -75,6 +75,37 @@ def test_default_calendar_contains_exact_five_day_program(env):
     assert saturday["kind"] == "recovery" and saturday["exercises"] == []
 
 
+@pytest.mark.parametrize("selected, monday, sunday", [
+    ("2026-11-21", "2026-11-16", "2026-11-22"),
+    ("2026-12-01", "2026-11-30", "2026-12-06"),
+    ("2027-01-01", "2026-12-28", "2027-01-03"),
+])
+def test_week_picker_returns_ordered_days_across_boundaries(env, selected, monday, sunday):
+    client, _ = env
+    response = client.get("/api/training/week", params={"day": selected})
+    assert response.status_code == 200
+    week = response.json()
+    assert week["week_start"] == monday
+    assert [day["weekday"] for day in week["days"]] == list(range(7))
+    assert week["days"][0]["day"] == monday
+    assert week["days"][-1]["day"] == sunday
+    assert [day["kind"] for day in week["days"]] == [
+        "strength", "light", "strength", "light", "strength", "recovery", "recovery",
+    ]
+
+
+def test_week_picker_requires_authentication_and_uses_personal_plan(env):
+    client, _ = env
+    plan = client.get("/api/training/day?day=2026-11-23").json()["plan"]
+    plan["name"] = "Мой понедельник"
+    assert client.put("/api/training/days/0", json=plan).status_code == 200
+    assert client.get("/api/training/week?day=2026-11-23").json()["days"][0]["name"] == "Мой понедельник"
+    client.headers["X-Telegram-Init-Data"] = build_init_data(BOT_TOKEN, {"id": 222})
+    assert client.get("/api/training/week?day=2026-11-23").json()["days"][0]["name"] == "Full Body A"
+    client.headers.pop("X-Telegram-Init-Data")
+    assert client.get("/api/training/week?day=2026-11-23").status_code == 401
+
+
 def test_calendar_day_starts_session_and_saves_sets_note_and_completion(env):
     client, _ = env
     day = recent_weekday(0)

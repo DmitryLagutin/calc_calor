@@ -336,64 +336,28 @@ label.btn { position: relative; }
 .plan__weight { font-weight: 700; white-space: nowrap; }
 .plan__change { text-align: right; white-space: nowrap; font-size: .8rem; }
 
-/* Тренировки: календарь, фактические подходы, отдых и измерения */
-
-.training-calendar .pager { margin-bottom: 6px; }
-.training-calendar__weekdays,
-.training-calendar__grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 3px; }
-.training-calendar__weekdays { margin-bottom: 3px; text-align: center; font-size: .68rem; color: var(--bs-secondary-color); }
-.training-calendar__day {
-  position: relative; min-width: 0; height: 54px; padding: 4px 1px; border: 1px solid transparent;
-  border-radius: 10px; background: var(--bs-tertiary-bg); color: var(--bs-body-color);
-  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px;
-}
-.training-calendar__day-number { font-size: .82rem; font-weight: 700; }
-.training-calendar__day-name { max-width: 100%; overflow: hidden; font-size: .58rem; white-space: nowrap; text-overflow: ellipsis; }
-.training-calendar__day--training { background: rgba(20, 135, 74, .11); }
-.training-calendar__day--recovery { color: var(--bs-secondary-color); }
-.training-calendar__day--selected { border-color: var(--kc-ok); box-shadow: 0 0 0 1px var(--kc-ok); }
-.training-calendar__day--today .training-calendar__day-number { color: var(--kc-ok); text-decoration: underline; }
-.training-calendar__day--completed { background: var(--kc-ok); color: #fff; }
-.training-calendar__day--completed .training-calendar__day-number { color: #fff; }
-.training-calendar__progress { font-size: .55rem; }
-
-.training-day__head { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
-.training-day__date { color: var(--bs-secondary-color); font-size: .82rem; }
-.training-day__note { color: var(--bs-secondary-color); font-size: .85rem; margin-top: 6px; line-height: 1.4; }
-.training-exercise { padding: 13px 14px; margin-bottom: 8px; }
-.training-exercise--done { border-left: 4px solid var(--kc-ok); }
-.training-exercise__title { font-weight: 700; }
-.training-exercise__plan { color: var(--bs-secondary-color); font-size: .8rem; margin-top: 2px; }
-.training-exercise details { font-size: .82rem; margin-top: 8px; }
-.training-exercise summary { cursor: pointer; color: var(--kc-ok); }
-.training-exercise details p { color: var(--bs-secondary-color); margin: 6px 0 0; line-height: 1.45; }
-.training-sets { margin-top: 10px; }
-.training-set { display: grid; grid-template-columns: 28px minmax(0, 1fr) minmax(0, .8fr) 40px 36px; gap: 5px; align-items: center; margin-top: 6px; }
-.training-set__number { font-size: .78rem; color: var(--bs-secondary-color); }
-.training-set .form-control { min-width: 0; padding: 5px 6px; font-size: .82rem; }
-.training-set__check { width: 1.25rem; height: 1.25rem; margin: 0 auto; }
-.training-set__rest { padding: 4px; }
-.training-set--done .training-set__number { color: var(--kc-ok); font-weight: 700; }
-.training-set--done .form-control { background: rgba(20, 135, 74, .08); }
-.training-note { width: 100%; min-height: 70px; margin-top: 10px; }
-
-.training-timer { display: flex; align-items: center; gap: 8px; margin-top: 12px; }
-.training-timer__display { flex: 1; font-size: 2rem; font-weight: 800; font-variant-numeric: tabular-nums; text-align: center; }
-.training-chart { margin-top: 12px; }
-.training-chart svg { display: block; width: 100%; height: auto; }
-.training-chart__empty { color: var(--bs-secondary-color); font-size: .85rem; padding: 8px 0; }
-.training-chart__label { font-size: .8rem; font-weight: 600; }
-.training-history__item { display: flex; flex-direction: row; justify-content: space-between; align-items: center; gap: 8px; padding: 11px 13px; margin-bottom: 6px; cursor: pointer; }
-.training-history__meta { color: var(--bs-secondary-color); font-size: .78rem; }
-.training-plan-editor { border-top: 1px solid var(--bs-border-color-translucent); padding-top: 8px; margin-top: 12px; }
-.training-plan-editor__head { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+/* Тренинг: выбор дня и список упражнений в общей палитре приложения. */
+.training-week { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 5px; }
+.training-week__day { min-width: 0; min-height: 62px; padding: 9px 2px; border-radius: 12px; }
+.training-week__name { display: block; font-size: .88rem; font-weight: 700; }
+.training-week__program { display: block; margin-top: 3px; font-size: .68rem; overflow: hidden; text-overflow: ellipsis; }
+.training-week__day.btn-success { background: var(--kc-ok); border-color: var(--kc-ok); color: #fff; }
+.training-week__day:focus-visible { outline: 3px solid var(--kc-ok); outline-offset: 3px; }
+.training-day__header { margin: 18px 0 12px; }
+.training-day__title { font-size: 1.1rem; font-weight: 700; margin: 0 0 3px; }
+.training-exercises { list-style: none; margin: 0; padding: 0; }
+.training-exercise { padding: 14px; margin-bottom: 9px; }
+.training-exercise__heading { display: flex; align-items: baseline; gap: 10px; }
+.training-exercise__number { flex: 0 0 24px; color: var(--kc-ok); font-size: .85rem; font-weight: 700; }
+.training-exercise__title { min-width: 0; margin: 0; font-size: .95rem; font-weight: 700; line-height: 1.4; }
+.training-exercise__values { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px; margin: 10px 0 0 34px; }
+.training-exercise__label { color: var(--bs-secondary-color); font-size: .68rem; margin-bottom: 2px; }
+.training-exercise__value { font-size: .87rem; font-weight: 600; }
 
 @media (max-width: 380px) {
   .tabbar__tab { font-size: .61rem; }
   .tabbar__tab i { font-size: 1.15rem; }
-  .training-calendar__day { height: 50px; }
-  .training-calendar__day-name { font-size: .52rem; }
-  .training-set { grid-template-columns: 23px minmax(0, 1fr) minmax(0, .75fr) 34px 31px; gap: 3px; }
-  .training-timer { gap: 5px; }
-  .training-timer .btn { padding: 6px 8px; font-size: .78rem; }
+  .training-week { gap: 3px; }
+  .training-week__program { font-size: .6rem; }
+  .training-exercise__values { margin-left: 0; }
 }

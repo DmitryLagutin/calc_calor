@@ -95,6 +95,20 @@ class TrainingRepository:
             "session": self.session(user_id, row["id"]) if row else None,
         }
 
+    def week(self, user_id: int, day: date) -> dict:
+        start = day - timedelta(days=day.weekday())
+        days = []
+        for offset in range(7):
+            current = start + timedelta(days=offset)
+            plan = self.plan_day(user_id, current.weekday())
+            days.append({
+                "day": current.isoformat(),
+                "weekday": current.weekday(),
+                "name": plan["name"],
+                "kind": plan["kind"],
+            })
+        return {"week_start": start.isoformat(), "days": days}
+
     def exercise_options(self, user_id: int) -> list[dict]:
         ensure_program(self._db, user_id)
         rows = self._db.execute(

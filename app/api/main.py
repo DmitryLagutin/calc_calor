@@ -278,6 +278,10 @@ def create_app(context: AppContext | None = None) -> FastAPI:
     def training_day(day: date, user: User = Depends(current_user)):
         return ctx.training.day(user.id, day)
 
+    @app.get("/api/training/week")
+    def training_week(day: date, user: User = Depends(current_user)):
+        return ctx.training.week(user.id, day)
+
     @app.put("/api/training/days/{weekday}")
     def update_training_day(
         weekday: int, payload: schemas.TrainingDayIn, user: User = Depends(current_user)
