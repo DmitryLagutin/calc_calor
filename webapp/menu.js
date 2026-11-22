@@ -94,7 +94,7 @@ function renderMenuDay() {
   header.appendChild(el('h2', 'training-day__title', day.name));
   header.appendChild(el('div', 'menu-day__energy', '≈ ' + kcal(totals[0])));
   header.appendChild(el('div', 'small text-body-secondary', menuMacros(totals)));
-  header.appendChild(el('div', 'menu-protein', `Белок ${fmt(totals[1])} г · ориентир 150–170 г`));
+  header.appendChild(el('div', 'menu-protein', `Белок ${fmt(totals[1])} г · ориентир 180–200 г`));
   box.appendChild(header);
   day.meals.forEach(meal => {
     const card = el('article', 'card border-0 shadow-sm p-3 mb-2 menu-meal');
