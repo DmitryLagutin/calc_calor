@@ -112,6 +112,7 @@ function renderMenuDay() {
       ingredients.appendChild(item);
     });
     card.appendChild(ingredients);
+    if (meal.note) card.appendChild(el('p', 'small text-body-secondary mb-2', meal.note));
     const recipe = plan.recipes[meal.recipe];
     const details = menuDetails('Как приготовить · ' + recipe.time);
     const steps = el('ol', 'small text-body-secondary mt-2 mb-0 ps-3');
