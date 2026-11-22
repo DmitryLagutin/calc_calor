@@ -13,7 +13,7 @@ test('seven complete days stay near 1600 kcal with protein target and simple por
     assert.ok(totals[1] >= 150 && totals[1] <= 170);
     assert.equal(items.filter(([key]) => key === 'exp').reduce((s, [, g]) => s + g, 0), 250);
     assert.ok([40, 80].includes(items.filter(([key]) => key === 'bulgur').reduce((s, [, g]) => s + g, 0)));
-    assert.equal(items.filter(([key]) => key === 'yogurt').reduce((s, [, g]) => s + g, 0) >= 250, true);
+    assert.deepEqual(items.filter(([key]) => key === 'yogurt'), [['yogurt', 250]]);
     for (const meal of [day.meals[1], day.meals[3]]) {
       const portions = Object.fromEntries(meal.items);
       assert.equal(portions.tomato, 100);
@@ -34,7 +34,7 @@ test('nutrition uses grams and label calories without intermediate rounding', ()
   assert.deepEqual(nutrition(plan.foods, [['exp', 250]]), [150, 30, 0, 6.25]);
   assert.deepEqual(nutrition(plan.foods, []), [0, 0, 0, 0]);
   const day = plan.days[0];
-  assert.ok(Math.abs(nutrition(plan.foods, day.meals.flatMap(m => m.items))[0] - 1630.56) < 0.001);
+  assert.ok(Math.abs(nutrition(plan.foods, day.meals.flatMap(m => m.items))[0] - 1630.16) < 0.001);
 });
 
 test('shopping counts edible eggs and rounds packs up, including leftovers', () => {
@@ -43,11 +43,11 @@ test('shopping counts edible eggs and rounds packs up, including leftovers', () 
   assert.equal(rows.egg.packs, 2);
   assert.equal(rows.exp.packs, 7);
   assert.equal(rows.cottage, undefined);
-  assert.equal(rows.yogurt.grams, 1850);
-  assert.equal(rows.yogurt.packs, 8);
+  assert.equal(rows.yogurt.grams, 1750);
+  assert.equal(rows.yogurt.packs, 7);
   assert.equal(rows.bulgur.grams, 480);
   assert.equal(rows.bulgur.packs, 2);
-  assert.equal(rows.beef.grams, 1075);
+  assert.equal(rows.beef.grams, 1125);
   assert.equal(rows.ricecakes.grams, 40);
   assert.equal(rows.ricecakes.packs, 1);
   assert.equal(rows.caramel.grams, 350);
