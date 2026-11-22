@@ -15,7 +15,13 @@ const MenuModel = (() => {
       packs: plan.foods[key].kind === 'produce' ? null : Math.ceil(grams / plan.foods[key].pack),
     }));
   }
-  return { nutrition, shopping };
+  function portion(food, weight) {
+    if (!food.unitGrams || !food.unitLabel) return null;
+    const count = weight / food.unitGrams;
+    if (!Number.isInteger(count) || count < 1) return null;
+    return { count, label: food.unitLabel, approximate: Boolean(food.unitApproximate) };
+  }
+  return { nutrition, shopping, portion };
 })();
 
 if (typeof module !== 'undefined' && module.exports) module.exports = MenuModel;

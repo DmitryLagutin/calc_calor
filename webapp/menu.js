@@ -108,7 +108,11 @@ function renderMenuDay() {
       const food = plan.foods[key];
       const item = el('li');
       item.appendChild(el('span', '', food.short));
-      item.appendChild(el('strong', 'text-nowrap', grams(weight)));
+      const portion = MenuModel.portion(food, weight);
+      const amount = el('div', 'text-end text-nowrap');
+      amount.appendChild(el('strong', '', portion ? `${portion.count} ${portion.label}` : grams(weight)));
+      if (portion) amount.appendChild(el('div', 'small text-body-secondary', (portion.approximate ? '≈ ' : '') + grams(weight)));
+      item.appendChild(amount);
       ingredients.appendChild(item);
     });
     card.appendChild(ingredients);
@@ -133,6 +137,9 @@ function renderMenuExtras() {
     const line = el('div', 'menu-shopping__item');
     line.appendChild(menuLink(food.name, food.url));
     let amount = grams(row.grams) + ' на неделю';
+    if (food.unitApproximate) amount = '≈ ' + amount;
+    const portion = MenuModel.portion(food, row.grams);
+    if (portion && food.kind !== 'eggs') amount = `${portion.count} ${portion.label} · ` + amount;
     if (food.kind === 'eggs') amount = `${fmt(row.grams / 50)} яиц ≈ ${grams(row.grams)} без скорлупы`;
     if (row.packs) amount += ` · купить ${row.packs} уп.`;
     else amount += ' съедобной части + небольшой запас';
