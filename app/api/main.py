@@ -550,7 +550,7 @@ def create_app(context: AppContext | None = None) -> FastAPI:
             # Версия в ссылках на скрипт и стили: после деплоя это другие адреса,
             # и даже упрямый кэш возьмёт свежие файлы
             html = (WEBAPP_DIR / "index.html").read_text(encoding="utf-8")
-            for name in ("app.js", "training.js", "styles.css"):
+            for name in ("app.js", "training.js", "menu-model.js", "menu.js", "styles.css"):
                 html = html.replace(f"static/{name}\"", f"static/{name}?v={_asset_version(name)}\"")
             return HTMLResponse(html)
 

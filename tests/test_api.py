@@ -465,5 +465,9 @@ def test_shell_is_revalidated_and_versioned(env):
 
     assert page.headers["cache-control"] == "no-cache"
     assert 'static/app.js?v=' in page.text and 'static/styles.css?v=' in page.text
+    assert 'static/menu.js?v=' in page.text and 'static/menu-model.js?v=' in page.text
+    menu = client.get("/static/menu-plan.json")
+    assert menu.status_code == 200 and len(menu.json()["days"]) == 7
+    assert menu.headers["cache-control"] == "no-cache"
     assert client.get("/static/app.js").headers["cache-control"] == "no-cache"
     assert "cache-control" not in client.get("/api/health").headers or client.get("/api/health").headers["cache-control"] != "no-cache"

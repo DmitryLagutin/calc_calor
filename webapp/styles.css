@@ -273,7 +273,7 @@ label.btn { position: relative; }
   z-index: 10;
 }
 .tabbar__tab {
-  flex: 1; border: 0; background: none; color: var(--bs-secondary-color);
+  flex: 1; min-width: 0; padding-inline: 2px; border: 0; background: none; color: var(--bs-secondary-color);
   display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; font-size: .72rem;
 }
 .tabbar__tab i { font-size: 1.3rem; }
@@ -344,6 +344,20 @@ label.btn { position: relative; }
 .training-week__day.btn-success { background: var(--kc-ok); border-color: var(--kc-ok); color: #fff; }
 .training-week__day:focus-visible { outline: 3px solid var(--kc-ok); outline-offset: 3px; }
 .training-day__header { margin: 18px 0 12px; }
+.menu-week { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 5px; }
+.menu-week__day { min-width: 0; min-height: 44px; padding: 8px 2px; border-radius: 12px; font-weight: 700; font-size: .88rem; }
+.menu-week__day.btn-success { background: var(--kc-ok); border-color: var(--kc-ok); }
+.menu-week__day:focus-visible { outline: 3px solid var(--kc-ok); outline-offset: 3px; }
+.menu-day__header { margin: 18px 0 12px; }
+.menu-day__energy { font-size: 1.45rem; font-weight: 750; margin-top: 8px; }
+.menu-protein { color: var(--kc-ok); font-size: .8rem; font-weight: 600; margin-top: 5px; }
+.menu-meal__title { font-size: .98rem; font-weight: 700; line-height: 1.4; margin: 2px 0 10px; }
+.menu-ingredients { list-style: none; padding: 0; margin: 0 0 12px; font-size: .85rem; }
+.menu-ingredients li { display: flex; justify-content: space-between; gap: 12px; padding: 4px 0; }
+.menu-details { border-top: 1px solid var(--bs-border-color-translucent); padding: 12px 0; }
+.menu-details summary { cursor: pointer; font-size: .82rem; font-weight: 600; line-height: 1.5; }
+.menu-shopping__item { padding: 12px 0; border-bottom: 1px solid var(--bs-border-color-translucent); }
+.menu-source { display: block; color: var(--kc-ok); font-size: .82rem; overflow-wrap: anywhere; margin-top: 6px; }
 .training-day__title { font-size: 1.1rem; font-weight: 700; margin: 0 0 3px; }
 .training-exercises { list-style: none; margin: 0; padding: 0; }
 .training-exercise { padding: 14px; margin-bottom: 9px; }

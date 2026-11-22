@@ -1,8 +1,8 @@
 // Оболочка приложения обновляется часто, поэтому сначала спрашиваем сеть,
 // а кэш держим только как запасной вариант на случай отсутствия связи.
 // Данные (/api/) не кэшируются никогда: устаревший остаток калорий хуже ошибки.
-const CACHE = 'calories-shell-v7';
-const SHELL = ['./', './static/app.js', './static/training.js', './static/styles.css', './static/icon.svg', './manifest.json'];
+const CACHE = 'calories-shell-v8';
+const SHELL = ['./', './static/app.js', './static/training.js', './static/menu-model.js', './static/menu.js', './static/menu-plan.json', './static/styles.css', './static/icon.svg', './manifest.json'];
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
